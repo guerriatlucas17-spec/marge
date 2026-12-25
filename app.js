@@ -31,13 +31,15 @@ const st = {
   color: { pen: COLORS.pen[0], hl: COLORS.hl[0] },
   custom: { pen: '#e0661b', hl: '#c9a0ff' },
   size: { pen: 1, hl: 1, eraser: 1 },
-  fingerDraw: false
+  fingerDraw: false,
+  darkPages: false,
+  locked: false
 };
 st.color.text = COLORS.pen[1]; st.custom.text = '#e0661b'; st.size.text = 1; st.prevTool = 'pen';
 try {
   const saved = JSON.parse(localStorage.getItem('marge-prefs') || '{}');
   for (const k of ['color', 'custom', 'size']) Object.assign(st[k], saved[k] || {});
-  for (const k of ['tool', 'fingerDraw', 'prevTool']) if (k in saved) st[k] = saved[k];
+  for (const k of ['tool', 'fingerDraw', 'prevTool', 'darkPages', 'locked']) if (k in saved) st[k] = saved[k];
 } catch (e) {}
 const savePrefs = () => { try { localStorage.setItem('marge-prefs', JSON.stringify(st)); } catch (e) {} };
 
@@ -170,14 +172,29 @@ function offerFile(file, title) {
 
 /* ---------------- dessin ---------------- */
 const pw = pr => 0.35 + 1.3 * pr;
+/* En pages sombres, l'affichage est inversé (filtre CSS). Pour qu'un surligneur jaune reste
+   un jaune lumineux sur fond noir, on le dessine avec la couleur qui, une fois inversée, donne ce jaune. */
+let exporting = false;
+const HLA = 0.8, GLOW = 0.62, hlCache = new Map();
+function darkHL(hex) {
+  if (hlCache.has(hex)) return hlCache.get(hex);
+  const Y = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255);
+  const out = Y.map(v => 0.1 * (1 - GLOW) + GLOW * v);                    // couleur voulue à l'écran
+  const M = [[-0.574, 1.43, 0.144], [0.426, 0.43, 0.144], [0.426, 1.43, -0.856]];  // inverse de hue-rotate(180deg)
+  const h = M.map(r => r[0] * out[0] + r[1] * out[1] + r[2] * out[2]);
+  const C = h.map(v => clamp(1 - (1 - (0.9 - v) / 0.8) / HLA, 0, 1));    // inverse de invert(.9) + multiply
+  const res = '#' + C.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+  hlCache.set(hex, res); return res;
+}
 function drawStroke(x, s, dx = 0, dy = 0) {
   const p = s.p, n = p.length / 3;
   if (!n) return;
   x.lineCap = 'round'; x.lineJoin = 'round';
   if (s.t === 'hl') {
     x.save();
-    x.globalAlpha = 0.4; x.globalCompositeOperation = 'multiply';
-    x.strokeStyle = s.c; x.lineWidth = s.s;
+    const dk = st.darkPages && !exporting;
+    x.globalAlpha = dk ? HLA : 0.4; x.globalCompositeOperation = 'multiply';
+    x.strokeStyle = dk ? darkHL(s.c) : s.c; x.lineWidth = s.s;
     x.beginPath(); x.moveTo(p[0] + dx, p[1] + dy);
     if (n === 1) x.lineTo(p[0] + dx + 0.1, p[1] + dy);
     for (let i = 1; i < n; i++) x.lineTo(p[i * 3] + dx, p[i * 3 + 1] + dy);
@@ -388,6 +405,8 @@ $('#btnImportNb').onclick = async () => {
   openNotebook(n.id);
 };
 $('#btnLibMore').onclick = e => showMenu(e.currentTarget, [
+  { label: 'Pages sombres (fond noir)', check: st.darkPages, act: () => { toggleDark(); showLibrary(); } },
+  { sep: 1 },
   { label: 'Sauvegarder tous mes carnets (fichier)', act: exportBackup },
   { label: 'Restaurer une sauvegarde', act: importBackup },
   { sep: 1 },
@@ -457,7 +476,9 @@ async function exportPdf(n, list) {
     for (let i = 0; i < list.length; i++) {
       pr.set(i / list.length, `Page ${i + 1} sur ${list.length}`);
       const pg = list[i];
+      exporting = true;
       const c = await renderPage(pg, Math.min(2.5, Math.sqrt(MAXPX / (pg.w * pg.h))));
+      exporting = false;
       const bytes = new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer());
       c.width = c.height = 0;
       const img = await doc.embedJpg(bytes);
@@ -469,6 +490,7 @@ async function exportPdf(n, list) {
     const name = (n.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'notes') + '.pdf';
     await offerFile(new File([out], name, { type: 'application/pdf' }), 'Ton PDF est prêt');
   } catch (e) {
+    exporting = false;
     pr.close(); console.error(e); toast('Export impossible : ' + e.message, 4000);
   }
 }
@@ -628,6 +650,7 @@ function updateVisible(rescale) {
   curIdx = best;
   const ind = $('#pageInd');
   ind.textContent = `Page ${best + 1} / ${pages.length}`;
+  $('#lockTxt').textContent = `${best + 1} / ${pages.length}`;
   ind.style.opacity = 1; clearTimeout(ind.t); ind.t = setTimeout(() => { ind.style.opacity = 0; }, 1500);
 }
 function redrawPage(i) {
@@ -791,6 +814,7 @@ $('#btnAdd').onclick = e => showMenu(e.currentTarget, [
 $('#btnEdMore').onclick = e => {
   const p = pages[curIdx];
   const items = [
+    { label: 'Pages sombres (fond noir)', check: st.darkPages, act: toggleDark },
     { label: 'Dessiner aussi avec le doigt', check: st.fingerDraw, act: () => { st.fingerDraw = !st.fingerDraw; savePrefs(); toast(st.fingerDraw ? 'Un doigt dessine, deux doigts défilent et zooment' : 'Seul le Pencil dessine'); } },
     { label: 'Renommer le carnet', act: async () => { const v = await askText('Renommer le carnet', nb.name, 'Renommer'); if (v) { nb.name = v; $('#nbTitle').textContent = v; touchNb(); } } },
     { label: 'Exporter cette page en PDF', act: async () => { await flushSaves(); exportPdf({ name: nb.name + ' - page ' + (curIdx + 1) }, [p]); } }
@@ -1012,22 +1036,42 @@ function drawLive() {
 
 /* ---------------- entrées : Pencil, doigts, souris ---------------- */
 const touches = new Map();
-let gest = null, inertia = 0;
+let gest = null, inertia = 0, lastPen = 0;
+/* ---------------- cadenas : la page ne bouge plus ---------------- */
+function updLock() {
+  const b = $('#btnLock');
+  b.classList.toggle('on', !!st.locked);
+  b.setAttribute('aria-label', st.locked ? 'Débloquer la page' : 'Bloquer la page');
+  $('#locknav').hidden = !st.locked;
+}
+$('#btnLock').onclick = () => {
+  st.locked = !st.locked; savePrefs(); updLock();
+  touches.clear(); gest = null; cancelAnimationFrame(inertia);
+  toast(st.locked ? 'Page bloquée : ta main ne la fait plus bouger. Change de page avec les flèches.' : 'Page débloquée : les doigts font défiler et zoomer', 3500);
+};
+$('#pgPrev').onclick = () => goToPage(Math.max(0, curIdx - 1));
+$('#pgNext').onclick = () => goToPage(Math.min(pages.length - 1, curIdx + 1));
+updLock();
 const toWorld = (cx, cy) => [(cx - vpRect.left - view.x) / view.z, (cy - vpRect.top - view.y) / view.z];
 function pageAt(wx, wy) {
   for (let i = 0; i < layout.length; i++) { const L = layout[i]; if (wx >= L.x && wx <= L.x + L.w && wy >= L.y && wy <= L.y + L.h) return i; }
   return -1;
 }
-['touchstart', 'touchmove'].forEach(t => vp.addEventListener(t, e => { if (!e.target.closest('#selbar')) e.preventDefault(); }, { passive: false }));
+['touchstart', 'touchmove'].forEach(t => vp.addEventListener(t, e => { if (!e.target.closest('#selbar,#locknav')) e.preventDefault(); }, { passive: false }));
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('dblclick', e => e.preventDefault());
 
 vp.addEventListener('pointerdown', e => {
-  if (e.target.closest('#selbar')) return;
+  if (e.target.closest('#selbar,#locknav')) return;
   vpRect = vp.getBoundingClientRect();
   cancelAnimationFrame(inertia);
   if (e.pointerType === 'touch') {
     if (act && act.pen) return;                       // paume pendant que le Pencil écrit
+    if (st.locked) {                                  // page bloquée : doigts et paume ne bougent rien
+      if (st.fingerDraw && !act && !touches.size) startAct(e, false);
+      return;
+    }
+    if (!act && !touches.size && performance.now() - lastPen < 600) return;   // paume posée juste après un trait
     if (act && act.finger) {                          // 2e doigt : on passe en défilement/zoom
       const f = act; act = null; scheduleLive();
       if (f.type === 'draw') { /* tracé abandonné */ } else if (f.type === 'erase') endErase(f);
@@ -1039,14 +1083,18 @@ vp.addEventListener('pointerdown', e => {
     return;
   }
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (gest && performance.now() - gest.first < 700) { view = { ...gest.v0 }; applyView(); }  // la paume a bougé la page juste avant : on la remet
   touches.clear(); gest = null;                       // le Pencil prend la main
+  if (e.pointerType === 'pen') lastPen = performance.now();
   startAct(e, e.pointerType === 'pen');
 });
 vp.addEventListener('pointermove', e => {
+  if (e.pointerType === 'pen' && act) lastPen = performance.now();
   if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); moveGesture(); return; }
   if (act && act.pid === e.pointerId) moveAct(e);
 });
 const upH = e => {
+  if (e.pointerType === 'pen') lastPen = performance.now();
   if (touches.has(e.pointerId)) {
     touches.delete(e.pointerId);
     if (touches.size) startGesture(); else endGesture();
@@ -1071,7 +1119,7 @@ function spread() { const a = [...touches.values()]; return a.length < 2 ? 1 : M
 function startGesture() {
   const now = performance.now();
   gest = { v: { ...view }, c: centroid(), d: spread(), n: touches.size, vx: 0, vy: 0, lt: now, lc: centroid(),
-    t0: gest && gest.t0 && touches.size > 1 ? gest.t0 : now, maxN: Math.max(touches.size, gest ? gest.maxN : 0), moved: gest ? gest.moved : 0 };
+    t0: gest && gest.t0 && touches.size > 1 ? gest.t0 : now, first: gest ? gest.first : now, v0: gest ? gest.v0 : { ...view }, maxN: Math.max(touches.size, gest ? gest.maxN : 0), moved: gest ? gest.moved : 0 };
 }
 function moveGesture() {
   if (!gest) return;
@@ -1093,7 +1141,7 @@ function moveGesture() {
 }
 function endGesture() {
   const g = gest; gest = null; if (!g) return;
-  if (g.maxN === 2 && g.moved < 12 && performance.now() - g.t0 < 300) { doUndo(); return; }  // tape à 2 doigts = annuler
+  if (g.maxN === 2 && g.moved < 12 && performance.now() - g.t0 < 300 && performance.now() - lastPen > 1500) { doUndo(); return; }  // tape à 2 doigts = annuler
   if (g.n !== 1 || performance.now() - g.lt > 80) return;
   let vx = clamp(g.vx, -4, 4), vy = clamp(g.vy, -4, 4), last = performance.now();
   if (Math.hypot(vx, vy) < 0.25) return;
@@ -1234,6 +1282,16 @@ function endAct(discard) {
 }
 
 /* ---------------- démarrage ---------------- */
+/* ---------------- pages sombres : repose les yeux ----------------
+   Les pages (et les PDF) sont affichées en négatif : fond presque noir, encre claire.
+   Les couleurs gardent leur teinte. L'export PDF, lui, reste sur fond blanc pour imprimer. */
+const applyDark = () => document.body.classList.toggle('darkpages', !!st.darkPages);
+function toggleDark() {
+  st.darkPages = !st.darkPages; savePrefs(); applyDark();
+  thumbs.clear(); if (nb) pages.forEach((_, i) => redrawPage(i));
+  toast(st.darkPages ? 'Pages sombres activées (l\'export PDF reste sur fond blanc)' : 'Pages blanches');
+}
+applyDark();
 async function start() {
   try { await DB.open(); }
   catch (e) { document.body.innerHTML = '<p style="padding:40px;font:17px sans-serif">Marge ne peut pas enregistrer de données dans ce navigateur (navigation privée ?). Ouvre-la dans Safari normal.</p>'; return; }

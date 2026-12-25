@@ -86,6 +86,11 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
   outline:2px dashed rgba(36,83,230,.55);outline-offset:3px;font-family:Caveat,CaveatX,"Bradley Hand",cursive;font-weight:500;
   -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;caret-color:#2453e6;white-space:pre-wrap;overflow-wrap:break-word}
 .tool.neat.on{background:#2453e6;color:#fff}
+#btnLock.on{background:#2453e6;color:#fff}
+#btnLock .sh-closed,#btnLock.on .sh-open{display:none}#btnLock.on .sh-closed{display:inline}
+#locknav{position:absolute;right:calc(var(--sr) + 14px);bottom:calc(var(--sb) + 14px);display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--bar);border:1px solid var(--line);border-radius:14px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.2);z-index:3}
+#locknav .icon{width:48px;height:48px}
+#lockTxt{font-size:12px;color:var(--muted);white-space:nowrap}
 #selbar{position:absolute;display:flex;gap:6px;background:var(--bar);padding:6px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:3}
 
 /* panneau pages */
@@ -125,4 +130,7 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 #menu button .chk{margin-left:auto;color:var(--accent);font-weight:700}
 #menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
 #toast{position:fixed;left:50%;bottom:calc(var(--sb) + 60px);transform:translateX(-50%);background:#16181d;color:#fff;padding:10px 18px;border-radius:12px;z-index:30;font-size:15px;max-width:90vw;text-align:center}
+/* pages sombres */
+body.darkpages #world,body.darkpages #live,body.darkpages #tedit,body.darkpages #pageList canvas,body.darkpages .cover .thumb canvas{filter:invert(.9) hue-rotate(180deg)}
+body.darkpages .page{box-shadow:0 0 0 1px rgba(0,0,0,.22)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

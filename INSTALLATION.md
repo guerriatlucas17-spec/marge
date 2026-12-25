@@ -19,13 +19,14 @@ GitHub est un site gratuit qui va « héberger » l'app, c'est-à-dire la mettre
 
 ## Étape 2 : mise en ligne (c'est Claude qui s'en occupe)
 
-Claude crée le projet `marge` sur ton compte, y dépose les fichiers de l'app et active GitHub Pages.
-Ensuite, Claude te donne l'adresse de ton app, du genre `https://TON-NOM.github.io/marge/`.
+✅ Fait le 25 décembre 2026. Ton app est en ligne à l'adresse :
+
+**https://guerriatlucas17-spec.github.io/marge/**
 
 ## Étape 3 : installer Marge sur l'iPad
 
 1. Sur l'iPad, ouvre **Safari** (c'est obligatoire : pas Chrome).
-2. Tape l'adresse de ton app, par exemple `https://TON-NOM.github.io/marge/`.
+2. Tape l'adresse : **guerriatlucas17-spec.github.io/marge**
 3. Touche le bouton **Partager** (le carré avec une flèche vers le haut, en haut à droite).
 4. Fais défiler la liste et touche **Sur l'écran d'accueil**.
 5. Touche **Ajouter**. L'icône bleue **Marge** apparaît sur ton écran d'accueil.
@@ -49,6 +50,8 @@ Ensuite, Claude te donne l'adresse de ton app, du genre `https://TON-NOM.github.
 | Déplacer un tracé | Outil **lasso** : entoure le tracé, puis fais-le glisser avec le Pencil. Tu peux aussi le supprimer ou le dupliquer |
 | Annuler | Flèche ↶, ou **touche l'écran avec deux doigts en même temps** |
 | Défiler / zoomer | Un doigt fait défiler, deux doigts zooment. La paume et les doigts n'écrivent jamais |
+| Empêcher la paume de bouger la page | Bouton **cadenas** (en haut à gauche) : la page est bloquée, et tu changes de page avec les flèches en bas à droite. Touche à nouveau le cadenas pour la débloquer |
+| Fond noir (repose les yeux) | **⋯** → **Pages sombres (fond noir)**. Ça marche aussi sur les slides PDF. L'export PDF reste sur fond blanc pour pouvoir imprimer |
 | Écrire avec le doigt (sans Pencil) | **⋯** → **Dessiner aussi avec le doigt** |
 | Gérer les pages | Bouton **4 carrés** : ajouter, monter/descendre, renommer, changer le fond, dupliquer, supprimer |
 | Renommer, colorer, déplacer ou supprimer un carnet | Dans la bibliothèque, bouton **⋯** sous le carnet |
@@ -76,6 +79,11 @@ Tu écris à la main avec le Pencil. L'iPad reconnaît ce que tu écris, et Marg
 - **Couleur et taille :** choisis-les dans la barre quand **Aa** est actif.
 - La gomme, le lasso (pour déplacer), Annuler et l'export PDF marchent aussi avec ces textes.
 - Tout se passe sur l'iPad, même sans internet.
+
+## 🖐️ Ta main fait bouger la page ?
+
+- **Le plus simple :** touche le **cadenas**. Plus rien ne bouge quand ta main touche l'écran. Pour passer à la page suivante ou précédente, utilise les flèches **▲ ▼** en bas à droite. Pour zoomer, débloque le cadenas, zoome, puis rebloque-le.
+- **Même sans cadenas**, Marge essaie de reconnaître ta paume : si ta main a fait glisser la page juste avant que le Pencil touche l'écran, la page revient à sa place. Et si ta main touche l'écran juste après un trait, Marge ne bouge pas la page.
 
 ## ⚠️ Important : faire une sauvegarde de temps en temps
 
