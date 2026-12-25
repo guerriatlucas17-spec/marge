@@ -10,7 +10,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const PW = 794, PH = 1123;           // page A4 portrait (unités = px à 96 dpi)
 const GAP = 28;                      // espace entre pages
-const MAXPX = 9e6;                   // pixels max par canevas (limite mémoire iPad)
+const MAXPX = 12e6;                  // pixels max par canevas (limite mémoire iPad)
 const COLORS = {
   pen: ['#1d1e22', '#1f5bd8', '#d3382c', '#1d8a4b', '#7b3fd2'],
   hl: ['#ffe14d', '#8bf07a', '#ff92c9', '#7cc9ff', '#ffb04d']
@@ -581,7 +581,8 @@ async function openNotebook(id) {
   applyView(); updUndo();
 }
 async function closeEditor() {
-  commitText();
+  commitText(); ruler.on = false; drawRuler();
+  Object.values(wins).forEach(w => { w.hidden = true; });
   await flushSaves();
   for (const e of els.values()) freeEl(e);
   els.clear(); world.innerHTML = ''; nb = null; pages = [];
@@ -622,11 +623,12 @@ function buildWorld() {
   pages.forEach((p, i) => {
     const L = layout[i], el = document.createElement('div');
     el.className = 'page' + (p.img ? '' : ' bg-' + p.bg);
-    el.style.cssText = `left:${L.x}px;top:${L.y}px;width:${L.w}px;height:${L.h}px`;
+    el.style.cssText = `left:${L.x * view.z}px;top:${L.y * view.z}px;width:${L.w * view.z}px;height:${L.h * view.z}px`;
     world.append(el);
     els.set(p.id, { el, img: null, url: null, cv: null, r: 0, loading: false });
   });
   fitZ = Math.min((vpW - 32) / worldW, 2.2);
+  applyView.z = null;
 }
 function clampView() {
   const cw = worldW * view.z, ch = worldH * view.z;
@@ -636,15 +638,44 @@ function clampView() {
 let resTimer = 0, visQueued = false;
 function applyView() {
   clampView();
-  world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+  // Pas de scale() CSS : Safari étirerait une image figée de la page (flou). Chaque page est
+  // placée et dimensionnée en vrais pixels, puis son canevas est redessiné à la bonne résolution.
+  world.style.transform = `translate(${view.x}px,${view.y}px)`;
+  const z = view.z;
+  if (z !== applyView.z || layout !== applyView.L) {
+    applyView.z = z; applyView.L = layout;
+    world.style.setProperty('--z', z);
+    pages.forEach((p, i) => {
+      const e = els.get(p.id), L = layout[i]; if (!e) return;
+      const st2 = e.el.style;
+      st2.left = L.x * z + 'px'; st2.top = L.y * z + 'px'; st2.width = L.w * z + 'px'; st2.height = L.h * z + 'px';
+    });
+  }
   if (!visQueued) { visQueued = true; requestAnimationFrame(() => { visQueued = false; updateVisible(false); }); }
   clearTimeout(resTimer); resTimer = setTimeout(() => updateVisible(true), 160);
   if (sel || act) scheduleLive();
   if (tedit) placeTa();
+  if (ruler.on && ruler.z !== view.z) { ruler.z = view.z; drawRuler(); }
 }
-function wantRes(p) {
-  const r = Math.min(view.z * dpr, Math.sqrt(MAXPX / (p.w * p.h)));
-  return Math.max(0.5, Math.round(r * 4) / 4);
+function wantRes() { return Math.max(0.5, Math.round(view.z * dpr * 4) / 4); }
+/* Zone de la page à dessiner : toute la page si la mémoire le permet, sinon seulement la partie
+   visible (avec une marge) en pleine résolution — c'est ce qui garde l'écriture nette en zoomant. */
+function wantRegion(i, r) {
+  const p = pages[i], L = layout[i];
+  if (p.w * p.h * r * r <= MAXPX) return [0, 0, p.w, p.h];
+  const vw = vpW / view.z, vh = vpH / view.z, x0 = -view.x / view.z - L.x, y0 = -view.y / view.z - L.y;
+  const m = 0.35;
+  return [clamp(x0 - vw * m, 0, p.w), clamp(y0 - vh * m, 0, p.h), clamp(x0 + vw * (1 + m), 0, p.w), clamp(y0 + vh * (1 + m), 0, p.h)];
+}
+function covers(reg, i) {
+  const p = pages[i], L = layout[i], x0 = -view.x / view.z - L.x, y0 = -view.y / view.z - L.y;
+  const a = [clamp(x0, 0, p.w), clamp(y0, 0, p.h), clamp(x0 + vpW / view.z, 0, p.w), clamp(y0 + vpH / view.z, 0, p.h)];
+  return a[0] >= reg[0] - 0.5 && a[1] >= reg[1] - 0.5 && a[2] <= reg[2] + 0.5 && a[3] <= reg[3] + 0.5;
+}
+function pageCtx(e, p) {
+  const x = e.cv.getContext('2d'), g = e.reg || [0, 0, p.w, p.h];
+  x.setTransform(e.cv.width / (g[2] - g[0]), 0, 0, e.cv.height / (g[3] - g[1]), -g[0] * e.cv.width / (g[2] - g[0]), -g[1] * e.cv.height / (g[3] - g[1]));
+  return x;
 }
 function updateVisible(rescale) {
   if (!nb) return;
@@ -657,11 +688,11 @@ function updateVisible(rescale) {
     const near = L.y + L.h > top - h * 3 && L.y < bot + h * 3;
     const d = Math.abs(L.y + L.h / 2 - mid); if (d < bd) { bd = d; best = i; }
     if (vis) {
-      const r = wantRes(p);
+      const r = wantRes();
       if (!e.cv) {
         e.cv = document.createElement('canvas'); e.el.append(e.cv); e.r = 0;
       }
-      if (!e.r || (rescale && Math.abs(r - e.r) / e.r > 0.2)) { e.r = r; redrawPage(i); }
+      if (!e.r || (rescale && (Math.abs(r - e.r) / e.r > 0.2 || (e.part && !covers(e.reg, i))))) { e.r = r; redrawPage(i); }
     } else if (e.cv) { e.cv.width = e.cv.height = 0; e.cv.remove(); e.cv = null; e.r = 0; }
     if (p.img) {
       if (near && !e.img && !e.loading) {
@@ -683,11 +714,15 @@ function updateVisible(rescale) {
 function redrawPage(i) {
   const p = pages[i], e = p && els.get(p.id);
   if (!e || !e.cv) return;
-  const W = Math.round(p.w * e.r), H = Math.round(p.h * e.r);
+  const g = wantRegion(i, e.r), gw = Math.max(1, g[2] - g[0]), gh = Math.max(1, g[3] - g[1]);
+  let r = e.r; if (gw * gh * r * r > MAXPX) r = Math.sqrt(MAXPX / (gw * gh));
+  e.reg = g; e.part = gw < p.w - 0.5 || gh < p.h - 0.5;
+  const W = Math.max(1, Math.round(gw * r)), H = Math.max(1, Math.round(gh * r));
   if (e.cv.width !== W || e.cv.height !== H) { e.cv.width = W; e.cv.height = H; }
+  Object.assign(e.cv.style, { inset: 'auto', left: g[0] / p.w * 100 + '%', top: g[1] / p.h * 100 + '%', width: gw / p.w * 100 + '%', height: gh / p.h * 100 + '%' });
   const x = e.cv.getContext('2d');
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
-  x.setTransform(W / p.w, 0, 0, H / p.h, 0, 0);
+  pageCtx(e, p);
   onScreen(() => {
     drawStrokes(x, p.strokes, sel && sel.i === i ? hideIds : null);
     drawTexts(x, p, sel && sel.i === i && hideIds ? sel.tids : null, tedit && tedit.pg === p.id ? tedit.t.id : null);
@@ -1115,6 +1150,14 @@ vp.addEventListener('pointerdown', e => {
   if (e.target.closest('#selbar,#locknav')) return;
   vpRect = vp.getBoundingClientRect();
   cancelAnimationFrame(inertia);
+  {
+    const sx = e.clientX - vpRect.left, sy = e.clientY - vpRect.top, hit = (e.pointerType !== 'pen' && !touches.size && !act) ? rulerHit(sx, sy) : null;
+    if (hit) {                                        // un doigt sur la latte : on la déplace / la tourne
+      try { vp.setPointerCapture(e.pointerId); } catch (_) {}
+      rulerAct = { pid: e.pointerId, mode: hit, ox: sx - ruler.cx, oy: sy - ruler.cy, da: Math.atan2(sy - ruler.cy, sx - ruler.cx) - ruler.a };
+      return;
+    }
+  }
   if (e.pointerType === 'touch') {
     if (act && act.pen) return;                       // paume pendant que le Pencil écrit
     if (st.locked) {                                  // page bloquée : doigts et paume ne bougent rien
@@ -1139,11 +1182,22 @@ vp.addEventListener('pointerdown', e => {
   startAct(e, e.pointerType === 'pen');
 });
 vp.addEventListener('pointermove', e => {
+  if (rulerAct && rulerAct.pid === e.pointerId) {
+    const sx = e.clientX - vpRect.left, sy = e.clientY - vpRect.top;
+    if (rulerAct.mode === 'move') { ruler.cx = sx - rulerAct.ox; ruler.cy = sy - rulerAct.oy; }
+    else {
+      let a = Math.atan2(sy - ruler.cy, sx - ruler.cx) - rulerAct.da;
+      const q = Math.PI / 4, n = Math.round(a / q); if (Math.abs(a - n * q) < 0.05) a = n * q;   // aimant à 0°, 45°, 90°…
+      ruler.a = a;
+    }
+    drawRuler(); return;
+  }
   if (e.pointerType === 'pen' && act) lastPen = performance.now();
   if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); moveGesture(); return; }
   if (act && act.pid === e.pointerId) moveAct(e);
 });
 const upH = e => {
+  if (rulerAct && rulerAct.pid === e.pointerId) { rulerAct = null; return; }
   if (e.pointerType === 'pen') lastPen = performance.now();
   if (touches.has(e.pointerId)) {
     touches.delete(e.pointerId);
@@ -1216,7 +1270,8 @@ function startAct(e, isPen) {
   if (t === 'pen' || t === 'hl') {
     clearSel();
     const i = pageAt(wx, wy); if (i < 0) return;
-    act = { ...base, type: 'draw', i, t, c: st.color[t], s: SIZES[t][st.size[t]], pts: [], pr: -1 };
+    act = { ...base, type: 'draw', i, t, c: st.color[t], s: SIZES[t][st.size[t]], pts: [], pr: -1,
+      edge: rulerEdgeFor(e.clientX - vpRect.left, e.clientY - vpRect.top) };
     addPts(e);
   } else if (t === 'eraser') {
     clearSel();
@@ -1246,24 +1301,55 @@ function moveAct(e) {
   else if (act.type === 'drag') { act.dx = r2(wx - act.sx); act.dy = r2(wy - act.sy); }
   scheduleLive();
 }
+function snapPt(cx, cy) {                  // le long de la latte : le point est posé sur son bord
+  if (!act.edge) return [cx, cy];
+  const [lx] = rulerLocal(cx - vpRect.left, cy - vpRect.top);
+  const [sx, sy] = rulerScreen(lx, act.edge * (ruler.h / 2 + act.s * view.z * 0.6));
+  return [sx + vpRect.left, sy + vpRect.top];
+}
+function straighten(a) {                    // Pencil immobile un instant : le trait devient une ligne droite
+  if (act !== a || a.straight || a.edge || a.pts.length < 6) return;
+  const P = a.pts, n = P.length, d = Math.hypot(P[n - 3] - P[0], P[n - 2] - P[1]);
+  if (d < 14) return;
+  let pr = 0; for (let k = 2; k < n; k += 3) pr += P[k]; pr = r2(pr / (n / 3));
+  a.straight = true; a.pr0 = pr; a.raw = null; a.pred = null;
+  a.pts = [P[0], P[1], pr, P[n - 3], P[n - 2], pr];
+  scheduleLive();
+}
 function addPts(e) {
+  if (act.straight) {                       // ligne droite : seule l'extrémité suit le Pencil
+    const L = layout[act.i], [wx, wy] = toWorld(e.clientX, e.clientY);
+    let x = wx - L.x, y = wy - L.y; const x0 = act.pts[0], y0 = act.pts[1];
+    const ang = Math.atan2(y - y0, x - x0), len = Math.hypot(x - x0, y - y0), q = Math.PI / 4, k = Math.round(ang / q);
+    if (Math.abs(ang - k * q) < 0.07) { x = x0 + Math.cos(k * q) * len; y = y0 + Math.sin(k * q) * len; }  // aimant horizontal/vertical/45°
+    act.pts = [x0, y0, act.pr0, r2(x), r2(y), act.pr0];
+    return scheduleLive();
+  }
+  if (!act.edge) {
+    const h = act.hold0;
+    if (!h || Math.hypot(e.clientX - h[0], e.clientY - h[1]) > 3) {
+      act.hold0 = [e.clientX, e.clientY]; clearTimeout(act.holdT);
+      const a = act; act.holdT = setTimeout(() => straighten(a), 550);
+    }
+  }
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
   const evs = list.length ? list : [e], L = layout[act.i], P = act.pts, minD = 0.3 / view.z;
   for (const ev of evs) {
-    const [wx, wy] = toWorld(ev.clientX, ev.clientY), rx = wx - L.x, ry = wy - L.y;
+    const [cx, cy] = snapPt(ev.clientX, ev.clientY);
+    const [wx, wy] = toWorld(cx, cy), rx = wx - L.x, ry = wy - L.y;
     let pr = ev.pointerType === 'pen' ? (ev.pressure || 0.3) : 0.5;
     act.pr = act.pr < 0 ? pr : act.pr * 0.7 + pr * 0.3; pr = act.pr;
     // lissage léger de la position : enlève le tremblement sans retard visible
     if (!act.sm) act.sm = [rx, ry];
     const k = 0.55; act.sm[0] += (rx - act.sm[0]) * k; act.sm[1] += (ry - act.sm[1]) * k;
-    const x = P.length ? act.sm[0] : rx, y = P.length ? act.sm[1] : ry;
+    const x = P.length && !act.edge ? act.sm[0] : rx, y = P.length && !act.edge ? act.sm[1] : ry;
     act.raw = [rx, ry, pr];
     const n = P.length;
     if (n && Math.hypot(x - P[n - 3], y - P[n - 2]) < minD) { P[n - 1] = r2(Math.max(P[n - 1], pr)); continue; }
     P.push(r2(x), r2(y), r2(pr));
   }
   // points « prédits » par l'iPad : affichés seulement, pour réduire le retard du trait
-  const pred = e.getPredictedEvents ? e.getPredictedEvents() : [];
+  const pred = e.getPredictedEvents && !act.edge ? e.getPredictedEvents() : [];
   act.pred = pred.length ? pred.slice(0, 2).map(ev => { const [wx, wy] = toWorld(ev.clientX, ev.clientY); return [wx - L.x, wy - L.y]; }) : null;
   scheduleLive();
 }
@@ -1346,6 +1432,7 @@ function endErase(a) {
 }
 function endAct(discard) {
   const a = act; act = null;
+  clearTimeout(a.holdT);
   if (a.type === 'tap') {
     if (!a.far && !discard && a.i >= 0) openText(a.i, a.wx - layout[a.i].x, a.wy - layout[a.i].y);
     else if (a.i < 0) commitText();
@@ -1357,7 +1444,7 @@ function endAct(discard) {
     const s = { id: uid(), t: a.t, c: a.c, s: a.s, p: a.pts };
     p.strokes.push(s);
     const e = els.get(p.id);
-    if (e && e.cv) { const x = e.cv.getContext('2d'); x.setTransform(e.cv.width / p.w, 0, 0, e.cv.height / p.h, 0, 0); onScreen(() => drawStroke(x, s)); }
+    if (e && e.cv) { const x = pageCtx(e, p); onScreen(() => drawStroke(x, s)); }
     pushOp({ t: 'add', pg: p.id, sts: [s] }); savePage(p);
   } else if (a.type === 'erase') endErase(a);
   else if (a.type === 'lasso') { finishLasso(a.i, a.poly); if (sel) redrawPage(sel.i); }
@@ -1374,6 +1461,267 @@ function endAct(discard) {
 }
 
 /* ---------------- démarrage ---------------- */
+/* =============================================================
+   OUTILS : calculatrice, latte, dictionnaire, Claude
+   ============================================================= */
+function insertText(str) {               // pose un texte « écriture propre » au milieu de l'écran
+  if (!nb || !str) return;
+  const i = curIdx, p = pages[i], L = layout[i]; p.texts = p.texts || [];
+  const s = SIZES.text[st.size.text];
+  const midY = clamp((vpH / 2 - view.y) / view.z - L.y, 40, p.h - 60);
+  const k = Math.max(1, Math.round((midY - 15.5) / LH));
+  const t = { id: uid(), x: 40, y: r2(15.5 + k * LH - baseOff(s)), w: p.w - 64, s, c: st.color.text, v: String(str) };
+  setTextState(p, t.id, t); pushOp({ t: 'text', pg: p.id, before: null, after: clone(t) });
+  savePage(p); redrawPage(i); toast('Ajouté sur la page ' + (i + 1));
+}
+const wins = {};
+function toolWin(id, title, html, setup) {
+  if (wins[id]) { wins[id].hidden = false; return wins[id]; }
+  const w = document.createElement('div');
+  w.className = 'twin'; w.id = 'win-' + id;
+  w.innerHTML = `<header><b>${esc(title)}</b><button class="icon" data-close aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg></button></header><div class="body">${html}</div>`;
+  document.body.append(w);
+  const n = Object.keys(wins).length;
+  w.style.left = Math.max(8, innerWidth - 360 - n * 24) + 'px'; w.style.top = (110 + n * 30) + 'px';
+  w.querySelector('[data-close]').onclick = () => { w.hidden = true; };
+  const hd = w.querySelector('header');
+  hd.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    const sx = e.clientX - w.offsetLeft, sy = e.clientY - w.offsetTop;
+    hd.setPointerCapture(e.pointerId);
+    const mv = ev => { w.style.left = clamp(ev.clientX - sx, 0, innerWidth - 80) + 'px'; w.style.top = clamp(ev.clientY - sy, 0, innerHeight - 60) + 'px'; };
+    const up = () => { hd.removeEventListener('pointermove', mv); hd.removeEventListener('pointerup', up); };
+    hd.addEventListener('pointermove', mv); hd.addEventListener('pointerup', up);
+  });
+  wins[id] = w; setup(w.querySelector('.body'));
+  return w;
+}
+
+/* ---------- calculatrice (avec TVA belge) ---------- */
+function calcEval(src) {
+  const s = src.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '.').replace(/\s+/g, '');
+  const tok = s.match(/\d*\.?\d+(?:e[+-]?\d+)?|[()+\-*/%]/g) || [];
+  if (tok.join('') !== s) throw new Error('expression');
+  let i = 0;
+  const peek = () => tok[i], next = () => tok[i++];
+  function prim() {
+    const t = next();
+    if (t === '-') return -prim();
+    if (t === '+') return prim();
+    if (t === '(') { const v = expr(); if (next() !== ')') throw new Error(')'); return post(v); }
+    if (t !== undefined && /\d|\./.test(t)) return post(parseFloat(t));
+    throw new Error('nombre');
+  }
+  function post(v) { while (peek() === '%') { next(); v /= 100; } return v; }
+  function term() { let v = prim(); while (peek() === '*' || peek() === '/') { const o = next(), b = prim(); v = o === '*' ? v * b : v / b; } return v; }
+  function expr() { let v = term(); while (peek() === '+' || peek() === '-') { const o = next(), b = term(); v = o === '+' ? v + b : v - b; } return v; }
+  const v = expr(); if (i < tok.length) throw new Error('fin');
+  if (!isFinite(v)) throw new Error('division par zéro');
+  return v;
+}
+const fmtNum = v => (Math.round(v * 1e8) / 1e8).toLocaleString('fr-BE', { maximumFractionDigits: 8 });
+const fmtMoney = v => v.toLocaleString('fr-BE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function openCalc() {
+  toolWin('calc', 'Calculatrice', `
+    <div class="calc-disp"><div class="ex"></div><div class="res">0</div></div>
+    <div class="calc-keys">${['(', ')', 'C', '⌫', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', ',', '%', '+'].map(k =>
+      `<button data-k="${k}" class="${'÷×−+%()'.includes(k) ? 'op' : ''}">${k}</button>`).join('')}<button data-k="=" class="eq">=</button><button data-k="ans" class="op">Rés.</button><button data-k="neg" class="op">±</button></div>
+    <div class="calc-tva"><span>TVA</span><select aria-label="Taux de TVA"><option value="21">21 %</option><option value="12">12 %</option><option value="6">6 %</option><option value="0">0 %</option></select>
+      <button class="btn small" data-t="add">HTVA → TVAC</button><button class="btn small" data-t="sub">TVAC → HTVA</button><button class="btn small" data-t="amt">Montant TVA</button></div>
+    <div class="acts"><button class="btn small primary" data-a="ins">Écrire sur la page</button><button class="btn small" data-a="copy">Copier</button></div>
+    <div class="calc-hist"></div>`, b => {
+    let ex = '', last = 0, hist = [];
+    const exEl = b.querySelector('.ex'), resEl = b.querySelector('.res'), hEl = b.querySelector('.calc-hist');
+    const show = () => {
+      exEl.textContent = ex;
+      if (!ex) return;
+      try { resEl.textContent = fmtNum(calcEval(ex)); resEl.style.opacity = .55; } catch (e) { /* expression incomplète */ }
+    };
+    const equals = () => {
+      try {
+        const v = calcEval(ex); last = v;
+        hist.unshift(ex + ' = ' + fmtNum(v)); hist = hist.slice(0, 6);
+        hEl.innerHTML = hist.map((h, k) => `<div data-h="${k}">${esc(h)}</div>`).join('');
+        ex = String(Math.round(v * 1e10) / 1e10).replace('.', ','); resEl.textContent = fmtNum(v); resEl.style.opacity = 1; exEl.textContent = hist[0];
+      } catch (e) { resEl.textContent = 'Erreur'; resEl.style.opacity = 1; }
+    };
+    const key = k => {
+      if (k === 'C') { ex = ''; resEl.textContent = '0'; resEl.style.opacity = 1; }
+      else if (k === '⌫') ex = ex.slice(0, -1);
+      else if (k === '=') return equals();
+      else if (k === 'ans') ex += String(Math.round(last * 1e10) / 1e10).replace('.', ',');
+      else if (k === 'neg') ex = ex ? '−(' + ex + ')' : '−';
+      else ex += k;
+      show();
+    };
+    b.querySelector('.calc-keys').onclick = e => { const k = e.target.closest('[data-k]'); if (k) key(k.dataset.k); };
+    b.querySelector('.calc-tva').onclick = e => {
+      const t = e.target.closest('[data-t]'); if (!t) return;
+      let v; try { v = calcEval(ex || '0'); } catch (_) { return toast('Calcul incomplet'); }
+      const rate = +b.querySelector('select').value / 100;
+      const r = t.dataset.t === 'add' ? v * (1 + rate) : t.dataset.t === 'sub' ? v / (1 + rate) : v * rate;
+      const lbl = t.dataset.t === 'add' ? 'TVAC' : t.dataset.t === 'sub' ? 'HTVA' : 'TVA';
+      last = Math.round(r * 100) / 100;
+      hist.unshift(`${fmtMoney(v)} → ${lbl} (${rate * 100} %) = ${fmtMoney(last)}`); hist = hist.slice(0, 6);
+      hEl.innerHTML = hist.map((h, k) => `<div data-h="${k}">${esc(h)}</div>`).join('');
+      ex = String(last).replace('.', ','); exEl.textContent = hist[0]; resEl.textContent = fmtMoney(last); resEl.style.opacity = 1;
+    };
+    hEl.onclick = e => { const h = e.target.closest('[data-h]'); if (h) insertText(hist[+h.dataset.h]); };
+    b.querySelector('[data-a="ins"]').onclick = () => insertText(hist[0] || resEl.textContent);
+    b.querySelector('[data-a="copy"]').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(resEl.textContent).then(() => toast('Résultat copié'), () => toast('Copie impossible')); };
+    b.closest('.twin').addEventListener('keydown', e => {
+      if (e.target.closest('select')) return;
+      const m = { '*': '×', '/': '÷', '-': '−', '.': ',', Enter: '=', Backspace: '⌫', Escape: 'C' }[e.key] || e.key;
+      if (/^[0-9()+%,×÷−=⌫C]$/.test(m)) { e.preventDefault(); key(m); }
+    });
+    b.closest('.twin').tabIndex = -1;
+  });
+}
+
+/* ---------- latte : règle graduée, les traits du stylo la suivent ---------- */
+const ruler = { on: false, cx: 0, cy: 0, a: 0, len: 620, h: 76 };
+const rulerEl = $('#ruler'), rulerCv = rulerEl.querySelector('canvas');
+function drawRuler() {
+  rulerEl.hidden = !ruler.on || !nb;
+  if (rulerEl.hidden) return;
+  ruler.len = Math.min(760, Math.max(360, vpW * 0.8));
+  const W = ruler.len, H = ruler.h, d = dpr;
+  if (rulerCv.width !== Math.round(W * d)) { rulerCv.width = Math.round(W * d); rulerCv.height = Math.round(H * d); rulerCv.style.width = W + 'px'; rulerCv.style.height = H + 'px'; }
+  const x = rulerCv.getContext('2d');
+  x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, W, H);
+  x.fillStyle = st.darkPages ? 'rgba(60,66,80,.82)' : 'rgba(236,240,248,.86)';
+  x.strokeStyle = 'rgba(36,83,230,.9)'; x.lineWidth = 1.5;
+  x.beginPath(); x.roundRect ? x.roundRect(0.75, 0.75, W - 1.5, H - 1.5, 10) : x.rect(0.75, 0.75, W - 1.5, H - 1.5); x.fill(); x.stroke();
+  const cm = 37.8 * view.z, mm = cm / 10;           // 1 cm sur la page = 37,8 unités
+  x.strokeStyle = st.darkPages ? '#dfe4ee' : '#2b3140'; x.fillStyle = x.strokeStyle; x.font = '11px -apple-system,sans-serif'; x.textAlign = 'center';
+  const step = mm >= 4 ? mm : cm / 2 >= 4 ? cm / 2 : cm;
+  for (let k = 0, px = 14; px < W - 60; k++, px = 14 + k * step) {
+    const isCm = Math.abs((px - 14) / cm - Math.round((px - 14) / cm)) < 1e-6;
+    const half = !isCm && Math.abs((px - 14) / (cm / 2) - Math.round((px - 14) / (cm / 2))) < 1e-6;
+    const len = isCm ? 18 : half ? 12 : 7;
+    x.beginPath(); x.moveTo(px, 0); x.lineTo(px, len); x.moveTo(px, H); x.lineTo(px, H - len); x.stroke();
+    if (isCm && cm >= 18) x.fillText(String(Math.round((px - 14) / cm)), px, 31);
+  }
+  let deg = Math.round(((ruler.a * 180 / Math.PI) % 180 + 180) % 180);
+  x.font = '600 13px -apple-system,sans-serif'; x.fillText(deg + '°', W / 2, H / 2 + 14);
+  // poignée de rotation
+  x.beginPath(); x.arc(W - 30, H / 2, 17, 0, Math.PI * 2); x.fillStyle = '#2453e6'; x.fill();
+  x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(W - 30, H / 2, 8, -2.4, 1.6); x.stroke();
+  x.beginPath(); x.moveTo(W - 30 + 8 * Math.cos(1.6), H / 2 + 8 * Math.sin(1.6)); x.lineTo(W - 30 + 8 * Math.cos(1.6) + 4, H / 2 + 8 * Math.sin(1.6) - 1); x.stroke();
+  rulerEl.style.transform = `translate(${ruler.cx}px,${ruler.cy}px) rotate(${ruler.a}rad) translate(${-W / 2}px,${-H / 2}px)`;
+}
+function rulerLocal(sx, sy) {               // coordonnées écran (dans la zone de la page) → repère de la latte
+  const dx = sx - ruler.cx, dy = sy - ruler.cy, c = Math.cos(-ruler.a), s = Math.sin(-ruler.a);
+  return [dx * c - dy * s, dx * s + dy * c];
+}
+function rulerScreen(lx, ly) { const c = Math.cos(ruler.a), s = Math.sin(ruler.a); return [ruler.cx + lx * c - ly * s, ruler.cy + lx * s + ly * c]; }
+function rulerHit(sx, sy) {
+  if (!ruler.on) return null;
+  const [lx, ly] = rulerLocal(sx, sy);
+  if (Math.abs(lx) > ruler.len / 2 + 6 || Math.abs(ly) > ruler.h / 2 + 6) return null;
+  return lx > ruler.len / 2 - 58 ? 'rot' : 'move';
+}
+function rulerEdgeFor(sx, sy) {              // le Pencil commence près d'un bord ? on s'y aligne
+  if (!ruler.on) return null;
+  const [lx, ly] = rulerLocal(sx, sy);
+  if (Math.abs(lx) > ruler.len / 2 + 30 || Math.abs(ly) > ruler.h / 2 + 36) return null;
+  return ly < 0 ? -1 : 1;
+}
+let rulerAct = null;
+function toggleRuler() {
+  ruler.on = !ruler.on;
+  if (ruler.on && !ruler.cx) { ruler.cx = vpW / 2; ruler.cy = vpH * 0.45; ruler.a = 0; }
+  drawRuler();
+  toast(ruler.on ? 'Latte : glisse-la avec un doigt, tourne-la avec le rond bleu. Trace le long d\'un bord avec le Pencil.' : 'Latte rangée', 4500);
+}
+
+/* ---------- dictionnaire (Wiktionnaire, demande internet) ---------- */
+function wikiClean(t) {
+  return t.replace(/<ref[^>]*\/>/g, '').replace(/<ref[\s\S]*?<\/ref>/g, '').replace(/<[^>]+>/g, '')
+    .replace(/\{\{(?:lexique|term|terme|région|registre|figuré|familier|vieilli|désuet|littéraire|soutenu|péjoratif|par extension|sens figuré)\|([^|}]+)[^}]*\}\}/gi, (m, a) => '(' + a.charAt(0).toUpperCase() + a.slice(1) + ') ')
+    .replace(/\{\{(?:figuré|familier|vieilli|désuet|littéraire|soutenu|péjoratif|populaire|informel|ironique)\}\}/gi, m => '(' + m.slice(2, -2) + ') ')
+    .replace(/\{\{(?:lien|l|w|ws)\|([^|}]+)[^}]*\}\}/g, '$1')
+    .replace(/\{\{[^{}]*\}\}/g, '').replace(/\{\{[^{}]*\}\}/g, '')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1').replace(/'''?/g, '').replace(/\s+/g, ' ').trim();
+}
+const POS = { nom: 'Nom', verbe: 'Verbe', adjectif: 'Adjectif', adverbe: 'Adverbe', 'nom propre': 'Nom propre', préposition: 'Préposition', conjonction: 'Conjonction', pronom: 'Pronom', interjection: 'Interjection', locution: 'Locution', 'locution nominale': 'Locution', sigle: 'Sigle', abréviation: 'Abréviation' };
+async function lookup(word) {
+  const url = 'https://fr.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&origin=*&redirects=1&page=' + encodeURIComponent(word);
+  const r = await fetch(url); const d = await r.json();
+  if (!d.parse) return null;
+  const w = d.parse.wikitext, i = w.indexOf('{{langue|fr}}'); if (i < 0) return null;
+  let sec = w.slice(i); const j = sec.indexOf('\n== {{langue|', 5); if (j > 0) sec = sec.slice(0, j);
+  const out = []; let cur = null;
+  for (const line of sec.split('\n')) {
+    const h = line.match(/^===\s*\{\{S\|([^|}]+)/);
+    if (h) { const k = h[1].trim(); cur = POS[k] ? { pos: POS[k], defs: [] } : null; if (cur) out.push(cur); continue; }
+    if (cur && /^#[^*:#]/.test(line)) { const t = wikiClean(line.replace(/^#\s*/, '')); if (t) cur.defs.push(t); }
+  }
+  // pour un étudiant en compta : les sens comptables / financiers d'abord
+  const prio = d => /^\((Comptabilité|Finance|Fiscalité|Gestion|Économie|Commerce)/i.test(d) ? 0 : /^\(Droit/i.test(d) ? 1 : 2;
+  for (const o of out) o.defs.sort((a, b) => prio(a) - prio(b));
+  return out.filter(o => o.defs.length);
+}
+function openDict(prefill) {
+  const w = toolWin('dict', 'Dictionnaire', `
+    <form><input type="search" placeholder="Un mot (ex. : amortissement)" autocomplete="off" autocapitalize="off" lang="fr"></form>
+    <div class="dict-res"></div><p class="note">Définitions du Wiktionnaire. Il faut internet pour chercher un mot.</p>`, b => {
+    const inp = b.querySelector('input'), res = b.querySelector('.dict-res');
+    b.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const q = inp.value.trim(); if (!q) return;
+      res.textContent = 'Recherche…';
+      try {
+        let r = await lookup(q);
+        if ((!r || !r.length) && q !== q.toLowerCase()) r = await lookup(q.toLowerCase());
+        if (!r || !r.length) { res.textContent = 'Aucune définition trouvée pour « ' + q + ' ».'; return; }
+        res.innerHTML = '';
+        for (const g of r.slice(0, 4)) {
+          const h = document.createElement('h4'); h.textContent = g.pos; res.append(h);
+          const ol = document.createElement('ol');
+          for (const d of g.defs.slice(0, 6)) {
+            const li = document.createElement('li'); li.textContent = d; li.title = 'Toucher pour écrire cette définition sur la page';
+            li.style.cursor = 'pointer'; li.onclick = () => insertText(q + ' : ' + d); ol.append(li);
+          }
+          res.append(ol);
+        }
+        const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Touche une définition pour l\'écrire sur ta page.'; res.append(n);
+      } catch (err) { res.textContent = navigator.onLine === false ? 'Pas d\'internet : le dictionnaire ne marche qu\'en ligne.' : 'Recherche impossible pour le moment.'; }
+    };
+  });
+  const inp = w.querySelector('input'); if (prefill) inp.value = prefill;
+  setTimeout(() => inp.focus(), 50);
+}
+
+/* ---------- Claude : on lui envoie la question (et la page en image) ---------- */
+function openClaude() {
+  toolWin('claude', 'Demander à Claude', `
+    <textarea placeholder="Ta question (ex. : explique-moi la différence entre actif et passif)" lang="fr"></textarea>
+    <div class="acts"><button class="btn small" data-a="img">1. Copier ma page en image</button><button class="btn small primary" data-a="go">2. Ouvrir Claude</button></div>
+    <p class="note">Claude s'ouvre avec ta question. Pour qu'il voie tes notes, copie d'abord ta page, puis colle-la dans Claude (toucher longuement → Coller). Tu utilises ton compte Claude gratuit : rien n'est payé par Marge.</p>`, b => {
+    const ta2 = b.querySelector('textarea');
+    b.querySelector('[data-a="img"]').onclick = () => {
+      const p = pages[curIdx]; if (!p) return;
+      const blob = renderPage(p, 1.5).then(c => toBlob(c, 'image/png'));
+      try {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => toast('Page ' + (curIdx + 1) + ' copiée : colle-la dans Claude'), () => toast('Copie de l\'image impossible sur cet appareil'));
+      } catch (e) { toast('Copie de l\'image impossible sur cet appareil'); }
+    };
+    b.querySelector('[data-a="go"]').onclick = () => {
+      const q = ta2.value.trim();
+      const url = 'https://claude.ai/new' + (q ? '?q=' + encodeURIComponent(q) : '');
+      const w2 = window.open(url, '_blank');
+      if (!w2) location.href = url;
+    };
+  });
+}
+$('#btnTools').onclick = e => showMenu(e.currentTarget, [
+  { label: 'Calculatrice (avec TVA)', act: openCalc },
+  { label: 'Latte (tracer droit)', check: ruler.on, act: toggleRuler },
+  { label: 'Dictionnaire', act: () => openDict() },
+  { label: 'Demander à Claude', act: openClaude }
+]);
+
 /* ---------------- pages sombres : repose les yeux ----------------
    Les pages (et les PDF) sont affichées en négatif : fond presque noir, encre claire.
    Les couleurs gardent leur teinte. L'export PDF, lui, reste sur fond blanc pour imprimer. */

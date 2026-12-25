@@ -1,5 +1,5 @@
 // Marge : met l'app en cache pour qu'elle marche sans internet.
-const VERSION = 'marge-v7';
+const VERSION = 'marge-v8';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'pdf.min.js', 'pdf.worker.min.js', 'pdf-lib.min.js',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',

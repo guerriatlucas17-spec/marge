@@ -87,6 +87,14 @@ Tu écris à la main avec le Pencil. L'iPad reconnaît ce que tu écris, et Marg
 - La gomme, le lasso (pour déplacer), Annuler et l'export PDF marchent aussi avec ces textes.
 - Tout se passe sur l'iPad, même sans internet.
 
+## 🧰 Les outils (bouton **Outils**, à côté du bouton Partager)
+
+- **Calculatrice** : les calculs normaux, plus des boutons pour la **TVA belge** (21 %, 12 %, 6 %) : *HTVA → TVAC*, *TVAC → HTVA* et *Montant TVA*. « Écrire sur la page » pose le résultat sur ta page en écriture propre. Touche une ligne de l'historique pour l'écrire aussi.
+- **Latte** : une règle graduée en centimètres. Déplace-la avec un doigt, tourne-la avec le **rond bleu** (elle se cale toute seule à 0°, 45° et 90°). Trace le long d'un de ses bords avec le Pencil : le trait est parfaitement droit. Pratique pour les comptes en T et les tableaux.
+- **Ligne droite sans latte** : trace un trait et **garde le Pencil immobile une demi-seconde** avant de le lever. Le trait devient une ligne droite, que tu peux encore orienter (elle se cale à l'horizontale, à la verticale et à 45°).
+- **Dictionnaire** : cherche un mot et ses définitions (Wiktionnaire), en commençant par le sens comptable ou financier. Touche une définition pour l'écrire sur ta page. ⚠️ Il faut internet.
+- **Demander à Claude** : écris ta question. Touche **« 1. Copier ma page en image »**, puis **« 2. Ouvrir Claude »**. Claude s'ouvre avec ta question, et tu colles l'image de ta page pour qu'il voie tes notes (toucher longuement → Coller). Ça utilise ton compte Claude gratuit.
+
 ## 🖐️ Ta main fait bouger la page ?
 
 - **Le plus simple :** touche le **cadenas**. Plus rien ne bouge quand ta main touche l'écran. Pour passer à la page suivante ou précédente, utilise les flèches **▲ ▼** en bas à droite. Pour zoomer, débloque le cadenas, zoome, puis rebloque-le.
