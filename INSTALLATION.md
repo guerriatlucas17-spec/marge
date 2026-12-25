@@ -43,7 +43,7 @@ GitHub est un site gratuit qui va « héberger » l'app, c'est-à-dire la mettre
 | Créer un carnet | **Nouveau carnet** → nom, couleur, fond (blanc, lignes, petits carreaux, points) |
 | Annoter les slides d'un cours | Télécharge le PDF depuis Moodle (il va dans l'app Fichiers), puis dans Marge : **Importer un PDF ou une image** |
 | Ajouter un PDF dans un carnet existant | Dans le carnet : **+** → **Importer un PDF** (il s'ajoute après la page affichée) |
-| Écrire | Outil **stylo** : appuie plus fort pour un trait plus épais |
+| Écrire | Outil **stylo** : appuie plus fort pour un trait plus épais. Le trait est lissé pour une écriture nette |
 | Écrire « au propre » | Bouton **Aa** : voir plus bas, « Écriture propre » |
 | Surligner | Outil **surligneur** (5 couleurs fluo) |
 | Effacer | Outil **gomme** : elle efface seulement là où tu passes, comme une vraie gomme (choisis sa taille avec les 3 points). Pour effacer un trait entier d'un coup : **⋯** → **Gomme : effacer des traits entiers** |
@@ -72,6 +72,13 @@ Tu écris à la main avec le Pencil. L'iPad reconnaît ce que tu écris, et Marg
 3. Écris dans le cadre, normalement. Ton écriture se transforme en texte propre. Tu peux écrire plusieurs lignes : le texte passe tout seul à la ligne suivante.
 4. Pour écrire ailleurs, touche un autre endroit de la page.
 5. Touche à nouveau **Aa** : l'écriture propre est **désactivée**, et le Pencil dessine de nouveau normalement.
+
+**Pour que l'iPad lise bien ton écriture (très important) :**
+1. **Vérifie la langue** : Réglages → Général → Clavier → Claviers. **Français** doit être dans la liste, idéalement en premier. L'iPad reconnaît l'écriture dans les langues de tes claviers : sans le français, il lit tes mots comme de l'anglais et se trompe beaucoup plus.
+2. **Écris dans le cadre bleu** : il est grand exprès. Si une lettre dépasse du cadre, l'iPad n'en voit qu'un bout, et un L coupé devient un C.
+3. **Écris des mots entiers**, pas des lettres seules. L'iPad devine beaucoup mieux un mot complet qu'une lettre isolée.
+4. **Écris assez grand**, sur une seule ligne à la fois, et laisse un petit espace entre les mots.
+5. **Pour corriger** : raye un mot pour l'effacer, entoure-le pour le sélectionner, ou touche longuement entre deux mots pour insérer un espace. Tu peux aussi toucher le mot et le corriger au clavier.
 
 **Bon à savoir :**
 - **Les fautes :** l'iPad reconnaît des mots qui existent, donc une lettre mal formée ou un mot griffonné ressortent écrits correctement. Un mot souligné en rouge est peut-être mal orthographié : touche-le pour voir les corrections proposées. Les fautes de grammaire (accords, conjugaisons) ne sont **pas** corrigées automatiquement.

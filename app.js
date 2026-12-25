@@ -187,37 +187,67 @@ function lum(hex) {
 }
 const ink = c => inkDark ? (lum(c) < 0.03 ? '#f1f2f4' : c) : (lum(c) > 0.8 ? '#1d1e22' : c);
 const onScreen = f => { inkDark = !!st.darkPages; try { f(); } finally { inkDark = false; } };
+/* Courbe de Catmull-Rom : passe par tous les points du Pencil, sans angles, avec des sous-points serrés. */
+function spline(p, step) {
+  const n = p.length / 3, out = [];
+  if (n < 2) return p.slice();
+  for (let i = 0; i < n - 1; i++) {
+    const a = Math.max(0, i - 1) * 3, b = i * 3, c = (i + 1) * 3, d = Math.min(n - 1, i + 2) * 3;
+    const x0 = p[a], y0 = p[a + 1], x1 = p[b], y1 = p[b + 1], x2 = p[c], y2 = p[c + 1], x3 = p[d], y3 = p[d + 1];
+    const k = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / step));
+    for (let j = 0; j < k; j++) {
+      const t = j / k, t2 = t * t, t3 = t2 * t;
+      out.push(
+        0.5 * (2 * x1 + (x2 - x0) * t + (2 * x0 - 5 * x1 + 4 * x2 - x3) * t2 + (3 * x1 - x0 - 3 * x2 + x3) * t3),
+        0.5 * (2 * y1 + (y2 - y0) * t + (2 * y0 - 5 * y1 + 4 * y2 - y3) * t2 + (3 * y1 - y0 - 3 * y2 + y3) * t3),
+        p[b + 2] + (p[c + 2] - p[b + 2]) * t);
+    }
+  }
+  out.push(p[n * 3 - 3], p[n * 3 - 2], p[n * 3 - 1]);
+  return out;
+}
+/* Trait du stylo : une forme pleine (cercles reliés par leurs tangentes), dont l'épaisseur suit
+   la pression en douceur. Plus de « marches » entre les segments comme avant. */
 function drawStroke(x, s, dx = 0, dy = 0) {
   const p = s.p, n = p.length / 3;
   if (!n) return;
   x.lineCap = 'round'; x.lineJoin = 'round';
   if (s.t === 'hl') {
+    const q = n > 2 ? spline(p, 2) : p, m = q.length / 3;
     x.save();
     x.globalAlpha = inkDark ? 0.52 : 0.4; x.globalCompositeOperation = inkDark ? 'source-over' : 'multiply';
     x.strokeStyle = s.c; x.lineWidth = s.s;
-    x.beginPath(); x.moveTo(p[0] + dx, p[1] + dy);
-    if (n === 1) x.lineTo(p[0] + dx + 0.1, p[1] + dy);
-    for (let i = 1; i < n; i++) x.lineTo(p[i * 3] + dx, p[i * 3 + 1] + dy);
+    x.beginPath(); x.moveTo(q[0] + dx, q[1] + dy);
+    if (m === 1) x.lineTo(q[0] + dx + 0.1, q[1] + dy);
+    for (let i = 1; i < m; i++) x.lineTo(q[i * 3] + dx, q[i * 3 + 1] + dy);
     x.stroke(); x.restore();
     return;
   }
-  x.strokeStyle = x.fillStyle = ink(s.c);
-  if (n === 1) {
-    x.beginPath(); x.arc(p[0] + dx, p[1] + dy, s.s * pw(p[2]) / 2, 0, 7); x.fill();
-    return;
+  x.fillStyle = ink(s.c);
+  const q = n > 1 ? spline(p, Math.max(0.3, s.s * 0.3)) : p, m = q.length / 3;
+  // épaisseurs lissées (moyenne glissante) pour une pression sans à-coups
+  const R = new Float32Array(m);
+  for (let i = 0; i < m; i++) R[i] = s.s * pw(q[i * 3 + 2]) / 2;
+  for (let pass = 0; pass < 2; pass++) for (let i = 1; i < m - 1; i++) R[i] = (R[i - 1] + 2 * R[i] + R[i + 1]) / 4;
+  x.beginPath();
+  for (let i = 0; i < m; i++) {
+    const cx = q[i * 3] + dx, cy = q[i * 3 + 1] + dy, r = Math.max(0.15, R[i]);
+    x.moveTo(cx + r, cy); x.arc(cx, cy, r, 0, Math.PI * 2);
+    if (!i) continue;
+    const ax = q[i * 3 - 3] + dx, ay = q[i * 3 - 2] + dy, ra = Math.max(0.15, R[i - 1]);
+    const ddx = cx - ax, ddy = cy - ay, d = Math.hypot(ddx, ddy);
+    if (d <= Math.abs(ra - r) + 1e-4) continue;
+    const th = Math.atan2(ddy, ddx), be = Math.acos(clamp((ra - r) / d, -1, 1));
+    const c1 = Math.cos(th + be), s1 = Math.sin(th + be), c2 = Math.cos(th - be), s2 = Math.sin(th - be);
+    const P1x = ax + ra * c1, P1y = ay + ra * s1, P2x = cx + r * c1, P2y = cy + r * s1;
+    const P3x = cx + r * c2, P3y = cy + r * s2, P4x = ax + ra * c2, P4y = ay + ra * s2;
+    // même sens de rotation que les cercles, pour que tout se fonde en une seule forme
+    const area = (P1x * P2y - P2x * P1y) + (P2x * P3y - P3x * P2y) + (P3x * P4y - P4x * P3y) + (P4x * P1y - P1x * P4y);
+    if (area > 0) { x.moveTo(P1x, P1y); x.lineTo(P2x, P2y); x.lineTo(P3x, P3y); x.lineTo(P4x, P4y); }
+    else { x.moveTo(P4x, P4y); x.lineTo(P3x, P3y); x.lineTo(P2x, P2y); x.lineTo(P1x, P1y); }
+    x.closePath();
   }
-  let lx = p[0], ly = p[1];
-  for (let i = 1; i < n; i++) {
-    const ax = p[i * 3 - 3], ay = p[i * 3 - 2], bx = p[i * 3], by = p[i * 3 + 1];
-    const mx = (ax + bx) / 2, my = (ay + by) / 2;
-    x.beginPath(); x.moveTo(lx + dx, ly + dy);
-    x.quadraticCurveTo(ax + dx, ay + dy, mx + dx, my + dy);
-    x.lineWidth = s.s * pw((p[i * 3 - 1] + p[i * 3 + 2]) / 2);
-    x.stroke();
-    lx = mx; ly = my;
-  }
-  x.beginPath(); x.moveTo(lx + dx, ly + dy); x.lineTo(p[n * 3 - 3] + dx, p[n * 3 - 2] + dy);
-  x.lineWidth = s.s * pw(p[n * 3 - 1]); x.stroke();
+  x.fill('nonzero');
 }
 function drawStrokes(x, list, hide) {
   for (const s of list) if (!hide || !hide.has(s.id)) drawStroke(x, s);
@@ -669,17 +699,22 @@ function redrawPage(i) {
 const ta = document.createElement('textarea');
 ta.id = 'tedit'; ta.hidden = true;
 ta.setAttribute('lang', 'fr'); ta.setAttribute('spellcheck', 'true'); ta.setAttribute('autocorrect', 'on');
-ta.setAttribute('autocapitalize', 'sentences'); ta.setAttribute('aria-label', 'Texte');
+ta.setAttribute('autocapitalize', 'sentences'); ta.setAttribute('aria-label', 'Texte'); ta.placeholder = 'Écris ici avec le Pencil — des mots entiers, en grand';
 $('#editor').append(ta);
 const clone = o => o && JSON.parse(JSON.stringify(o));
 function placeTa() {
   if (!tedit) return;
   const i = pages.findIndex(p => p.id === tedit.pg); if (i < 0) return;
   const L = layout[i], t = tedit.t, z = view.z;
-  const n = Math.max(1, wrapText(ta.value || ' ', t.s, t.w).length) + 1;
+  const n = Math.max(1, wrapText(ta.value || ' ', t.s, t.w).length);
+  // Grande zone d'écriture autour du texte : la main a de la place, et Griffonner voit toute la lettre
+  // (une lettre qui dépasse du cadre est mal reconnue : un L coupé ressemble à un C).
+  const lh = LH * z, padT = Math.max(70, lh * 2), padB = Math.max(150, lh * 4), padL = 28;
   Object.assign(ta.style, {
-    left: (vpRect.left + view.x + (L.x + t.x) * z) + 'px', top: (vpRect.top + view.y + (L.y + t.y) * z) + 'px',
-    width: (t.w * z) + 'px', height: (n * LH * z) + 'px', fontSize: (t.s * z) + 'px', lineHeight: (LH * z) + 'px', color: st.darkPages ? (lum(t.c) < 0.03 ? '#f1f2f4' : t.c) : t.c
+    left: (vpRect.left + view.x + (L.x + t.x) * z - padL) + 'px', top: (vpRect.top + view.y + (L.y + t.y) * z - padT) + 'px',
+    width: (t.w * z + padL + 12) + 'px', height: (n * lh + padT + padB) + 'px',
+    paddingTop: padT + 'px', paddingBottom: padB + 'px', paddingLeft: padL + 'px', paddingRight: '12px',
+    fontSize: (t.s * z) + 'px', lineHeight: lh + 'px', color: st.darkPages ? (lum(t.c) < 0.03 ? '#f1f2f4' : t.c) : t.c
   });
 }
 function hitText(p, px, py) {
@@ -700,6 +735,12 @@ function openText(i, px, py) {
   }
   tedit = { pg: p.id, t, before };
   ta.value = t.v; ta.hidden = false; placeTa(); redrawPage(i);
+  // faire défiler pour que tout le cadre d'écriture soit visible
+  const b = ta.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+  if (b.bottom > vr.bottom - 8 || b.top < vr.top + 8) {
+    view.y -= b.bottom > vr.bottom - 8 ? Math.min(b.bottom - vr.bottom + 8, b.top - vr.top - 8) : b.top - vr.top - 8;
+    applyView();
+  }
   ta.focus({ preventScroll: true });
 }
 function commitText() {
@@ -726,7 +767,7 @@ function setTextState(p, id, obj) {
 function toggleNeat() {
   commitText();
   if (st.tool === 'text') { st.tool = st.prevTool || 'pen'; toast('Écriture propre désactivée : le Pencil dessine à nouveau'); }
-  else { st.prevTool = st.tool; st.tool = 'text'; clearSel(); toast('Écriture propre activée : touche une ligne avec le Pencil, puis écris', 3500); }
+  else { st.prevTool = st.tool; st.tool = 'text'; clearSel(); toast('Écriture propre : touche une ligne, puis écris des mots entiers, en grand, dans le cadre bleu', 4500); }
   renderToolbar(); savePrefs();
 }
 
@@ -1010,7 +1051,12 @@ function drawLive0() {
   liveQueued = false;
   lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, live.width, live.height);
   const bar = $('#selbar');
-  if (act && act.type === 'draw' && act.pts.length) { pageTf(act.i); drawStroke(lctx, { t: act.t, c: act.c, s: act.s, p: act.pts }); }
+  if (act && act.type === 'draw' && act.pts.length) {
+    pageTf(act.i);
+    let pts = act.pts;
+    if (act.raw || act.pred) { pts = pts.slice(); const pr = pts[pts.length - 1]; if (act.raw) pts.push(act.raw[0], act.raw[1], pr); if (act.pred) for (const q of act.pred) pts.push(q[0], q[1], pr); }
+    drawStroke(lctx, { t: act.t, c: act.c, s: act.s, p: pts });
+  }
   if (act && act.type === 'lasso' && act.poly.length > 2) {
     pageTf(act.i); const q = act.poly;
     lctx.beginPath(); lctx.moveTo(q[0], q[1]); for (let k = 2; k < q.length; k += 2) lctx.lineTo(q[k], q[k + 1]);
@@ -1202,15 +1248,23 @@ function moveAct(e) {
 }
 function addPts(e) {
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
-  const evs = list.length ? list : [e], L = layout[act.i], P = act.pts, minD = 0.35 / view.z;
+  const evs = list.length ? list : [e], L = layout[act.i], P = act.pts, minD = 0.3 / view.z;
   for (const ev of evs) {
-    const [wx, wy] = toWorld(ev.clientX, ev.clientY), x = wx - L.x, y = wy - L.y;
+    const [wx, wy] = toWorld(ev.clientX, ev.clientY), rx = wx - L.x, ry = wy - L.y;
     let pr = ev.pointerType === 'pen' ? (ev.pressure || 0.3) : 0.5;
-    act.pr = act.pr < 0 ? pr : act.pr * 0.65 + pr * 0.35; pr = act.pr;
+    act.pr = act.pr < 0 ? pr : act.pr * 0.7 + pr * 0.3; pr = act.pr;
+    // lissage léger de la position : enlève le tremblement sans retard visible
+    if (!act.sm) act.sm = [rx, ry];
+    const k = 0.55; act.sm[0] += (rx - act.sm[0]) * k; act.sm[1] += (ry - act.sm[1]) * k;
+    const x = P.length ? act.sm[0] : rx, y = P.length ? act.sm[1] : ry;
+    act.raw = [rx, ry, pr];
     const n = P.length;
     if (n && Math.hypot(x - P[n - 3], y - P[n - 2]) < minD) { P[n - 1] = r2(Math.max(P[n - 1], pr)); continue; }
     P.push(r2(x), r2(y), r2(pr));
   }
+  // points « prédits » par l'iPad : affichés seulement, pour réduire le retard du trait
+  const pred = e.getPredictedEvents ? e.getPredictedEvents() : [];
+  act.pred = pred.length ? pred.slice(0, 2).map(ev => { const [wx, wy] = toWorld(ev.clientX, ev.clientY); return [wx - L.x, wy - L.y]; }) : null;
   scheduleLive();
 }
 function densify(p, step) {               // ajoute des points pour que la gomme coupe précisément
@@ -1298,7 +1352,8 @@ function endAct(discard) {
     return;
   }
   if (a.type === 'draw' && a.pts.length && !discard) {
-    const p = pages[a.i];
+    const p = pages[a.i], n = a.pts.length;
+    if (a.raw && Math.hypot(a.raw[0] - a.pts[n - 3], a.raw[1] - a.pts[n - 2]) > 0.2) a.pts.push(r2(a.raw[0]), r2(a.raw[1]), a.pts[n - 1]);
     const s = { id: uid(), t: a.t, c: a.c, s: a.s, p: a.pts };
     p.strokes.push(s);
     const e = els.get(p.id);
