@@ -130,7 +130,11 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 #menu button .chk{margin-left:auto;color:var(--accent);font-weight:700}
 #menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
 #toast{position:fixed;left:50%;bottom:calc(var(--sb) + 60px);transform:translateX(-50%);background:#16181d;color:#fff;padding:10px 18px;border-radius:12px;z-index:30;font-size:15px;max-width:90vw;text-align:center}
-/* pages sombres */
-body.darkpages #world,body.darkpages #live,body.darkpages #tedit,body.darkpages #pageList canvas,body.darkpages .cover .thumb canvas{filter:invert(.9) hue-rotate(180deg)}
-body.darkpages .page{box-shadow:0 0 0 1px rgba(0,0,0,.22)}
+/* pages sombres : vrai papier sombre, sans inversion de l'encre */
+body.darkpages .page{background-color:#1f2125;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 6px 18px -8px rgba(0,0,0,.5)}
+body.darkpages .page.bg-lines{background-image:linear-gradient(#3a4354 1px,transparent 1px)}
+body.darkpages .page.bg-grid{background-image:linear-gradient(#30353f 1px,transparent 1px),linear-gradient(90deg,#30353f 1px,transparent 1px)}
+body.darkpages .page.bg-dots{background-image:radial-gradient(circle,#4c5361 1.3px,transparent 1.6px)}
+body.darkpages .page img{filter:invert(1) hue-rotate(180deg) brightness(.88)}
+body.darkpages #tedit{background:rgba(120,160,255,.08)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

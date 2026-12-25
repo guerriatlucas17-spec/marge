@@ -18,6 +18,8 @@ const COLORS = {
 const SIZES = { pen: [1.4, 2.4, 4.2], hl: [12, 20, 30], eraser: [6, 14, 28] };
 const SIZEDOTS = { pen: [4, 7, 11], hl: [8, 12, 17], eraser: [6, 11, 18], text: [8, 11, 14] };
 COLORS.text = COLORS.pen;
+const DARKPAL = ['#1d1e22', '#6aa5ff', '#ff7a6b', '#4fd18a', '#b993ff'];
+const pal = t => COLORS[t] && (t === 'pen' || t === 'text') && st.darkPages ? DARKPAL : COLORS[t];
 SIZES.text = [21, 25, 29];           // taille de la police manuscrite
 const LH = 32;                       // interligne = lignes du papier
 const TFONT = 'Caveat, CaveatX, "Bradley Hand", cursive';
@@ -172,36 +174,33 @@ function offerFile(file, title) {
 
 /* ---------------- dessin ---------------- */
 const pw = pr => 0.35 + 1.3 * pr;
-/* En pages sombres, l'affichage est inversé (filtre CSS). Pour qu'un surligneur jaune reste
-   un jaune lumineux sur fond noir, on le dessine avec la couleur qui, une fois inversée, donne ce jaune. */
-let exporting = false;
-const HLA = 0.8, GLOW = 0.62, hlCache = new Map();
-function darkHL(hex) {
-  if (hlCache.has(hex)) return hlCache.get(hex);
-  const Y = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255);
-  const out = Y.map(v => 0.1 * (1 - GLOW) + GLOW * v);                    // couleur voulue à l'écran
-  const M = [[-0.574, 1.43, 0.144], [0.426, 0.43, 0.144], [0.426, 1.43, -0.856]];  // inverse de hue-rotate(180deg)
-  const h = M.map(r => r[0] * out[0] + r[1] * out[1] + r[2] * out[2]);
-  const C = h.map(v => clamp(1 - (1 - (0.9 - v) / 0.8) / HLA, 0, 1));    // inverse de invert(.9) + multiply
-  const res = '#' + C.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
-  hlCache.set(hex, res); return res;
+/* Pages sombres : le papier devient sombre, l'encre garde ses vraies couleurs.
+   Seule exception : l'encre très foncée s'affiche claire (et inversement sur papier blanc),
+   sinon elle serait invisible. inkDark vaut vrai seulement pendant l'affichage à l'écran. */
+let inkDark = false;
+const lumCache = new Map();
+function lum(hex) {
+  if (lumCache.has(hex)) return lumCache.get(hex);
+  const [r, g, b] = [1, 3, 5].map(k => { const v = parseInt(hex.slice(k, k + 2), 16) / 255; return v <= 0.04 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b; lumCache.set(hex, L); return L;
 }
+const ink = c => inkDark ? (lum(c) < 0.03 ? '#f1f2f4' : c) : (lum(c) > 0.8 ? '#1d1e22' : c);
+const onScreen = f => { inkDark = !!st.darkPages; try { f(); } finally { inkDark = false; } };
 function drawStroke(x, s, dx = 0, dy = 0) {
   const p = s.p, n = p.length / 3;
   if (!n) return;
   x.lineCap = 'round'; x.lineJoin = 'round';
   if (s.t === 'hl') {
     x.save();
-    const dk = st.darkPages && !exporting;
-    x.globalAlpha = dk ? HLA : 0.4; x.globalCompositeOperation = 'multiply';
-    x.strokeStyle = dk ? darkHL(s.c) : s.c; x.lineWidth = s.s;
+    x.globalAlpha = inkDark ? 0.52 : 0.4; x.globalCompositeOperation = inkDark ? 'source-over' : 'multiply';
+    x.strokeStyle = s.c; x.lineWidth = s.s;
     x.beginPath(); x.moveTo(p[0] + dx, p[1] + dy);
     if (n === 1) x.lineTo(p[0] + dx + 0.1, p[1] + dy);
     for (let i = 1; i < n; i++) x.lineTo(p[i * 3] + dx, p[i * 3 + 1] + dy);
     x.stroke(); x.restore();
     return;
   }
-  x.strokeStyle = s.c; x.fillStyle = s.c;
+  x.strokeStyle = x.fillStyle = ink(s.c);
   if (n === 1) {
     x.beginPath(); x.arc(p[0] + dx, p[1] + dy, s.s * pw(p[2]) / 2, 0, 7); x.fill();
     return;
@@ -253,7 +252,7 @@ function wrapText(v, s, w) {
 function textBox(t) { const n = wrapText(t.v, t.s, t.w).length; return [t.x, t.y, t.x + t.w, t.y + Math.max(1, n) * LH]; }
 function drawText(x, t, dx = 0, dy = 0) {
   const lines = wrapText(t.v, t.s, t.w), bo = baseOff(t.s);
-  x.save(); x.font = tfont(t.s); x.fillStyle = t.c; x.textBaseline = 'alphabetic';
+  x.save(); x.font = tfont(t.s); x.fillStyle = ink(t.c); x.textBaseline = 'alphabetic';
   lines.forEach((l, k) => x.fillText(l, t.x + dx, t.y + dy + k * LH + bo));
   x.restore();
 }
@@ -476,9 +475,7 @@ async function exportPdf(n, list) {
     for (let i = 0; i < list.length; i++) {
       pr.set(i / list.length, `Page ${i + 1} sur ${list.length}`);
       const pg = list[i];
-      exporting = true;
       const c = await renderPage(pg, Math.min(2.5, Math.sqrt(MAXPX / (pg.w * pg.h))));
-      exporting = false;
       const bytes = new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer());
       c.width = c.height = 0;
       const img = await doc.embedJpg(bytes);
@@ -490,7 +487,6 @@ async function exportPdf(n, list) {
     const name = (n.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'notes') + '.pdf';
     await offerFile(new File([out], name, { type: 'application/pdf' }), 'Ton PDF est prêt');
   } catch (e) {
-    exporting = false;
     pr.close(); console.error(e); toast('Export impossible : ' + e.message, 4000);
   }
 }
@@ -661,8 +657,10 @@ function redrawPage(i) {
   const x = e.cv.getContext('2d');
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
   x.setTransform(W / p.w, 0, 0, H / p.h, 0, 0);
-  drawStrokes(x, p.strokes, sel && sel.i === i ? hideIds : null);
-  drawTexts(x, p, sel && sel.i === i && hideIds ? sel.tids : null, tedit && tedit.pg === p.id ? tedit.t.id : null);
+  onScreen(() => {
+    drawStrokes(x, p.strokes, sel && sel.i === i ? hideIds : null);
+    drawTexts(x, p, sel && sel.i === i && hideIds ? sel.tids : null, tedit && tedit.pg === p.id ? tedit.t.id : null);
+  });
 }
 /* ---------------- écriture propre (Griffonner / Scribble d'iPadOS) ----------------
    Le Pencil écrit dans un vrai champ de texte : l'iPad reconnaît l'écriture (même hors ligne),
@@ -680,7 +678,7 @@ function placeTa() {
   const n = Math.max(1, wrapText(ta.value || ' ', t.s, t.w).length) + 1;
   Object.assign(ta.style, {
     left: (vpRect.left + view.x + (L.x + t.x) * z) + 'px', top: (vpRect.top + view.y + (L.y + t.y) * z) + 'px',
-    width: (t.w * z) + 'px', height: (n * LH * z) + 'px', fontSize: (t.s * z) + 'px', lineHeight: (LH * z) + 'px', color: t.c
+    width: (t.w * z) + 'px', height: (n * LH * z) + 'px', fontSize: (t.s * z) + 'px', lineHeight: (LH * z) + 'px', color: st.darkPages ? (lum(t.c) < 0.03 ? '#f1f2f4' : t.c) : t.c
   });
 }
 function hitText(p, px, py) {
@@ -761,11 +759,11 @@ addEventListener('pagehide', flushSaves);
 /* ---------------- barre d'outils ---------------- */
 function renderToolbar() {
   const t = st.tool;
-  const cols = COLORS[t];
+  const cols = pal(t);
   $('#colors').style.visibility = cols ? '' : 'hidden';
   if (cols || !$('#colors').children.length) {      // outil sans couleur : on garde la place (barre de hauteur fixe)
     const k = cols ? t : 'pen';
-    $('#colors').innerHTML = COLORS[k].map(c => `<button class="sw" data-c="${c}" style="--c:${c}" aria-label="Couleur"><i></i></button>`).join('') +
+    $('#colors').innerHTML = pal(k).map(c => `<button class="sw" data-c="${c}" style="--c:${st.darkPages && lum(c) < 0.03 ? '#f1f2f4' : c}" aria-label="Couleur"><i></i></button>`).join('') +
       `<label class="sw custom" style="--c:${st.custom[k]}" aria-label="Autre couleur"><i></i><input type="color" value="${st.custom[k]}"></label>`;
     const inp = $('#colors input');
     inp.addEventListener('click', () => { st.color[t] = st.custom[t]; markToolbar(); savePrefs(); });
@@ -782,7 +780,7 @@ function markToolbar() {
   const t = st.tool;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   document.querySelectorAll('#colors .sw[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c === st.color[t]));
-  const cu = $('#colors .custom'); if (cu) cu.classList.toggle('on', !COLORS[t].includes(st.color[t]));
+  const cu = $('#colors .custom'); if (cu) cu.classList.toggle('on', !pal(t).includes(st.color[t]));
   document.querySelectorAll('#sizes .sz').forEach(b => b.classList.toggle('on', +b.dataset.s === st.size[t]));
 }
 $('#tools').addEventListener('click', e => {
@@ -1002,7 +1000,8 @@ function pageTf(i) {
   const L = layout[i], z = view.z;
   lctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (view.x + L.x * z), dpr * (view.y + L.y * z));
 }
-function drawLive() {
+function drawLive() { onScreen(drawLive0); }
+function drawLive0() {
   liveQueued = false;
   lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, live.width, live.height);
   const bar = $('#selbar');
@@ -1265,7 +1264,7 @@ function endAct(discard) {
     const s = { id: uid(), t: a.t, c: a.c, s: a.s, p: a.pts };
     p.strokes.push(s);
     const e = els.get(p.id);
-    if (e && e.cv) { const x = e.cv.getContext('2d'); x.setTransform(e.cv.width / p.w, 0, 0, e.cv.height / p.h, 0, 0); drawStroke(x, s); }
+    if (e && e.cv) { const x = e.cv.getContext('2d'); x.setTransform(e.cv.width / p.w, 0, 0, e.cv.height / p.h, 0, 0); onScreen(() => drawStroke(x, s)); }
     pushOp({ t: 'add', pg: p.id, sts: [s] }); savePage(p);
   } else if (a.type === 'erase') endErase(a);
   else if (a.type === 'lasso') { finishLasso(a.i, a.poly); if (sel) redrawPage(sel.i); }
@@ -1288,8 +1287,8 @@ function endAct(discard) {
 const applyDark = () => document.body.classList.toggle('darkpages', !!st.darkPages);
 function toggleDark() {
   st.darkPages = !st.darkPages; savePrefs(); applyDark();
-  thumbs.clear(); if (nb) pages.forEach((_, i) => redrawPage(i));
-  toast(st.darkPages ? 'Pages sombres activées (l\'export PDF reste sur fond blanc)' : 'Pages blanches');
+  if (nb) { pages.forEach((_, i) => redrawPage(i)); renderToolbar(); placeTa(); }
+  toast(st.darkPages ? 'Pages sombres : ton encre garde ses couleurs (le noir s\'affiche en blanc). L\'export PDF reste blanc.' : 'Pages blanches', 4000);
 }
 applyDark();
 async function start() {
