@@ -35,13 +35,14 @@ const st = {
   size: { pen: 1, hl: 1, eraser: 1 },
   fingerDraw: false,
   darkPages: false,
-  locked: false
+  locked: false,
+  eraseWhole: false
 };
 st.color.text = COLORS.pen[1]; st.custom.text = '#e0661b'; st.size.text = 1; st.prevTool = 'pen';
 try {
   const saved = JSON.parse(localStorage.getItem('marge-prefs') || '{}');
   for (const k of ['color', 'custom', 'size']) Object.assign(st[k], saved[k] || {});
-  for (const k of ['tool', 'fingerDraw', 'prevTool', 'darkPages', 'locked']) if (k in saved) st[k] = saved[k];
+  for (const k of ['tool', 'fingerDraw', 'prevTool', 'darkPages', 'locked', 'eraseWhole']) if (k in saved) st[k] = saved[k];
 } catch (e) {}
 const savePrefs = () => { try { localStorage.setItem('marge-prefs', JSON.stringify(st)); } catch (e) {} };
 
@@ -813,6 +814,7 @@ $('#btnEdMore').onclick = e => {
   const p = pages[curIdx];
   const items = [
     { label: 'Pages sombres (fond noir)', check: st.darkPages, act: toggleDark },
+    { label: 'Gomme : effacer des traits entiers', check: st.eraseWhole, act: () => { st.eraseWhole = !st.eraseWhole; savePrefs(); toast(st.eraseWhole ? 'La gomme efface le trait entier qu\'elle touche' : 'La gomme efface seulement là où tu passes', 3000); } },
     { label: 'Dessiner aussi avec le doigt', check: st.fingerDraw, act: () => { st.fingerDraw = !st.fingerDraw; savePrefs(); toast(st.fingerDraw ? 'Un doigt dessine, deux doigts défilent et zooment' : 'Seul le Pencil dessine'); } },
     { label: 'Renommer le carnet', act: async () => { const v = await askText('Renommer le carnet', nb.name, 'Renommer'); if (v) { nb.name = v; $('#nbTitle').textContent = v; touchNb(); } } },
     { label: 'Exporter cette page en PDF', act: async () => { await flushSaves(); exportPdf({ name: nb.name + ' - page ' + (curIdx + 1) }, [p]); } }
@@ -921,6 +923,9 @@ function applyOp(o, dir) {
     for (const s of S) if (set.has(s.id)) { for (let k = 0; k < s.p.length; k += 3) { s.p[k] = r2(s.p[k] + dx); s.p[k + 1] = r2(s.p[k + 1] + dy); } bbCache.delete(s); }
     const tset = new Set(o.tids || []);
     for (const t of p.texts || []) if (tset.has(t.id)) { t.x = r2(t.x + dx); t.y = r2(t.y + dy); }
+  } else if (o.t === 'split') {          // gomme précise : un trait remplacé par ses morceaux restants
+    if (dir > 0) for (const it of o.items) S.splice(it.i, 1, ...it.pieces);
+    else for (let k = o.items.length - 1; k >= 0; k--) { const it = o.items[k]; S.splice(it.i, it.pieces.length, it.st); }
   } else if (o.t === 'text') {
     const obj = dir > 0 ? o.after : o.before, id = (o.after || o.before).id;
     setTextState(p, id, obj);
@@ -1169,7 +1174,7 @@ function startAct(e, isPen) {
     addPts(e);
   } else if (t === 'eraser') {
     clearSel();
-    act = { ...base, type: 'erase', i: Math.max(0, pageAt(wx, wy)), r: SIZES.eraser[st.size.eraser] / view.z, items: new Map(), tops: [], last: null, prev: null };
+    act = { ...base, type: 'erase', i: Math.max(0, pageAt(wx, wy)), r: SIZES.eraser[st.size.eraser] / view.z, items: new Map(), splits: new Map(), tops: [], last: null, prev: null };
     eraseAt(wx, wy);
   } else if (t === 'lasso') {
     if (sel) {
@@ -1208,6 +1213,15 @@ function addPts(e) {
   }
   scheduleLive();
 }
+function densify(p, step) {               // ajoute des points pour que la gomme coupe précisément
+  const out = [p[0], p[1], p[2]];
+  for (let i = 3; i < p.length; i += 3) {
+    const ax = p[i - 3], ay = p[i - 2], ap = p[i - 1], bx = p[i], by = p[i + 1], bp = p[i + 2];
+    const k = Math.ceil(Math.hypot(bx - ax, by - ay) / step);
+    for (let j = 1; j <= k; j++) { const t = j / k; out.push(ax + (bx - ax) * t, ay + (by - ay) * t, ap + (bp - ap) * t); }
+  }
+  return out;
+}
 function distSeg(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
   const t = l ? clamp(((px - ax) * dx + (py - ay) * dy) / l, 0, 1) : 0;
@@ -1225,13 +1239,36 @@ function eraseAt(wx, wy) {
   for (let k = p.strokes.length - 1; k >= 0; k--) {
     const s = p.strokes[k], b = bbox(s), m = r + s.s;
     if (Math.max(x, prev[0]) < b[0] - m || Math.min(x, prev[0]) > b[2] + m || Math.max(y, prev[1]) < b[1] - m || Math.min(y, prev[1]) > b[3] + m) continue;
-    const lim = r + (s.t === 'hl' ? s.s / 2 : s.s);
-    for (let q = 0; q < s.p.length; q += 3) {
-      if (distSeg(s.p[q], s.p[q + 1], prev[0], prev[1], x, y) < lim) {
-        if (!act.items.has(p.id)) act.items.set(p.id, []);
-        act.items.get(p.id).push({ st: s, i: k }); p.strokes.splice(k, 1); hit = true; break;
+    if (st.eraseWhole) {                     // ancien mode : tout le trait touché disparaît
+      const lim = r + (s.t === 'hl' ? s.s / 2 : s.s);
+      for (let q = 0; q < s.p.length; q += 3) {
+        if (distSeg(s.p[q], s.p[q + 1], prev[0], prev[1], x, y) < lim) {
+          if (!act.items.has(p.id)) act.items.set(p.id, []);
+          act.items.get(p.id).push({ st: s, i: k }); p.strokes.splice(k, 1); hit = true; break;
+        }
       }
+      continue;
     }
+    // gomme précise : on retire seulement les morceaux du trait sous la gomme
+    const P = densify(s.p, Math.max(0.4, r / 3)), n = P.length / 3;
+    const keep = new Uint8Array(n); let cut = false;
+    for (let q = 0; q < n; q++) {
+      const half = s.t === 'hl' ? s.s / 2 : s.s * pw(P[q * 3 + 2]) / 2;
+      keep[q] = distSeg(P[q * 3], P[q * 3 + 1], prev[0], prev[1], x, y) >= r + half ? 1 : 0;
+      if (!keep[q]) cut = true;
+    }
+    if (!cut) continue;
+    const pieces = [];
+    for (let q = 0; q < n;) {
+      if (!keep[q]) { q++; continue; }
+      let e = q; while (e < n && keep[e]) e++;
+      if (e - q >= 2) pieces.push({ id: uid(), t: s.t, c: s.c, s: s.s, p: Array.from(P.slice(q * 3, e * 3), r2) });
+      q = e;
+    }
+    p.strokes.splice(k, 1, ...pieces);
+    if (!act.splits.has(p.id)) act.splits.set(p.id, []);
+    act.splits.get(p.id).push({ st: s, i: k, pieces });
+    hit = true;
   }
   const T = p.texts || [];
   for (let k = T.length - 1; k >= 0; k--) {
@@ -1249,6 +1286,7 @@ function eraseAt(wx, wy) {
 function endErase(a) {
   const ops = [];
   for (const [pg, items] of a.items) { if (items.length) ops.push({ t: 'erase', pg, items }); const p = pages.find(x => x.id === pg); if (p) savePage(p); }
+  for (const [pg, items] of a.splits) { ops.push({ t: 'split', pg, items }); const p = pages.find(x => x.id === pg); if (p) savePage(p); }
   ops.push(...a.tops);
   if (ops.length) pushOp(ops.length === 1 ? ops[0] : { t: 'multi', ops });
 }

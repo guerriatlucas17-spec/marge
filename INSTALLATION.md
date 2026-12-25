@@ -46,7 +46,7 @@ GitHub est un site gratuit qui va « héberger » l'app, c'est-à-dire la mettre
 | Écrire | Outil **stylo** : appuie plus fort pour un trait plus épais |
 | Écrire « au propre » | Bouton **Aa** : voir plus bas, « Écriture propre » |
 | Surligner | Outil **surligneur** (5 couleurs fluo) |
-| Effacer | Outil **gomme** : passe sur un trait pour l'effacer |
+| Effacer | Outil **gomme** : elle efface seulement là où tu passes, comme une vraie gomme (choisis sa taille avec les 3 points). Pour effacer un trait entier d'un coup : **⋯** → **Gomme : effacer des traits entiers** |
 | Déplacer un tracé | Outil **lasso** : entoure le tracé, puis fais-le glisser avec le Pencil. Tu peux aussi le supprimer ou le dupliquer |
 | Annuler | Flèche ↶, ou **touche l'écran avec deux doigts en même temps** |
 | Défiler / zoomer | Un doigt fait défiler, deux doigts zooment. La paume et les doigts n'écrivent jamais |
