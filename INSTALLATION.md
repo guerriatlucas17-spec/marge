@@ -1,0 +1,94 @@
+# Marge : installer ton app de notes sur l'iPad
+
+Marge est ton app de notes à la main, gratuite. Elle marche avec l'Apple Pencil, même sans internet.
+Tes notes restent **sur ton iPad** : elles ne sont envoyées nulle part.
+
+---
+
+## Étape 1 : créer ton compte GitHub (une seule fois, 5 minutes)
+
+GitHub est un site gratuit qui va « héberger » l'app, c'est-à-dire la mettre en ligne pour que ton iPad puisse la télécharger.
+
+1. Va sur **github.com** et clique sur **Sign up** (« s'inscrire »).
+2. Entre ton adresse e-mail, choisis un mot de passe et un nom d'utilisateur (par exemple `lucas-ephec`).
+   ⚠️ Ce nom apparaîtra dans l'adresse de ton app : `https://TON-NOM.github.io/marge/`
+3. Confirme ton e-mail avec le code que GitHub t'envoie.
+4. Connecte-toi à GitHub dans le **navigateur de Claude** (le panneau « Browser » à côté de la conversation), puis dis à Claude : « je suis connecté ».
+
+👉 C'est toi qui tapes ton mot de passe : Claude ne le fait jamais à ta place.
+
+## Étape 2 : mise en ligne (c'est Claude qui s'en occupe)
+
+Claude crée le projet `marge` sur ton compte, y dépose les fichiers de l'app et active GitHub Pages.
+Ensuite, Claude te donne l'adresse de ton app, du genre `https://TON-NOM.github.io/marge/`.
+
+## Étape 3 : installer Marge sur l'iPad
+
+1. Sur l'iPad, ouvre **Safari** (c'est obligatoire : pas Chrome).
+2. Tape l'adresse de ton app, par exemple `https://TON-NOM.github.io/marge/`.
+3. Touche le bouton **Partager** (le carré avec une flèche vers le haut, en haut à droite).
+4. Fais défiler la liste et touche **Sur l'écran d'accueil**.
+5. Touche **Ajouter**. L'icône bleue **Marge** apparaît sur ton écran d'accueil.
+6. Ouvre Marge **depuis cette icône**, une première fois avec internet. Ensuite, elle marche aussi hors ligne.
+
+⚠️ **Toujours ouvrir Marge depuis l'icône**, jamais depuis un onglet Safari : l'onglet Safari et l'icône ne partagent pas les mêmes notes.
+
+---
+
+## Utiliser Marge
+
+| Je veux… | Je fais… |
+|---|---|
+| Créer un carnet | **Nouveau carnet** → nom, couleur, fond (blanc, lignes, petits carreaux, points) |
+| Annoter les slides d'un cours | Télécharge le PDF depuis Moodle (il va dans l'app Fichiers), puis dans Marge : **Importer un PDF ou une image** |
+| Ajouter un PDF dans un carnet existant | Dans le carnet : **+** → **Importer un PDF** (il s'ajoute après la page affichée) |
+| Écrire | Outil **stylo** : appuie plus fort pour un trait plus épais |
+| Écrire « au propre » | Bouton **Aa** : voir plus bas, « Écriture propre » |
+| Surligner | Outil **surligneur** (5 couleurs fluo) |
+| Effacer | Outil **gomme** : passe sur un trait pour l'effacer |
+| Déplacer un tracé | Outil **lasso** : entoure le tracé, puis fais-le glisser avec le Pencil. Tu peux aussi le supprimer ou le dupliquer |
+| Annuler | Flèche ↶, ou **touche l'écran avec deux doigts en même temps** |
+| Défiler / zoomer | Un doigt fait défiler, deux doigts zooment. La paume et les doigts n'écrivent jamais |
+| Écrire avec le doigt (sans Pencil) | **⋯** → **Dessiner aussi avec le doigt** |
+| Gérer les pages | Bouton **4 carrés** : ajouter, monter/descendre, renommer, changer le fond, dupliquer, supprimer |
+| Renommer, colorer, déplacer ou supprimer un carnet | Dans la bibliothèque, bouton **⋯** sous le carnet |
+| Exporter en PDF | Bouton **↑** (partager) → **Partager ou enregistrer dans Fichiers** |
+
+Tout est enregistré automatiquement, à chaque trait.
+
+## ✨ Écriture propre (tu l'actives et la désactives quand tu veux)
+
+Tu écris à la main avec le Pencil. L'iPad reconnaît ce que tu écris, et Marge le réécrit **bien droit sur les lignes**, dans une jolie écriture manuscrite.
+
+**À régler une seule fois sur l'iPad :** ouvre **Réglages** → **Apple Pencil**, puis active **Griffonner**.
+(Le clavier français doit être installé sur l'iPad, ce qui est normalement déjà le cas.)
+
+**Pour l'utiliser :**
+1. Touche le bouton **Aa** dans la barre d'outils. Il devient bleu : l'écriture propre est **activée**.
+2. Touche une ligne de la page avec le Pencil : un cadre en pointillés apparaît.
+3. Écris dans le cadre, normalement. Ton écriture se transforme en texte propre. Tu peux écrire plusieurs lignes : le texte passe tout seul à la ligne suivante.
+4. Pour écrire ailleurs, touche un autre endroit de la page.
+5. Touche à nouveau **Aa** : l'écriture propre est **désactivée**, et le Pencil dessine de nouveau normalement.
+
+**Bon à savoir :**
+- **Les fautes :** l'iPad reconnaît des mots qui existent, donc une lettre mal formée ou un mot griffonné ressortent écrits correctement. Un mot souligné en rouge est peut-être mal orthographié : touche-le pour voir les corrections proposées. Les fautes de grammaire (accords, conjugaisons) ne sont **pas** corrigées automatiquement.
+- **Modifier un texte :** active **Aa**, touche le texte, puis corrige-le. Pour effacer un mot dans le cadre, raye-le avec le Pencil.
+- **Couleur et taille :** choisis-les dans la barre quand **Aa** est actif.
+- La gomme, le lasso (pour déplacer), Annuler et l'export PDF marchent aussi avec ces textes.
+- Tout se passe sur l'iPad, même sans internet.
+
+## ⚠️ Important : faire une sauvegarde de temps en temps
+
+Si tu supprimes l'icône Marge de l'iPad, **tes notes sont effacées avec elle**.
+Pour être tranquille, fais une sauvegarde une fois par semaine (et avant les examens) :
+
+1. Dans la bibliothèque, touche **⋯** (en haut à droite) → **Sauvegarder tous mes carnets (fichier)**.
+2. Touche **Partager ou enregistrer dans Fichiers** → **Enregistrer dans Fichiers** → choisis **iCloud Drive**.
+
+Pour tout récupérer : **⋯** → **Restaurer une sauvegarde**, puis choisis le fichier.
+
+## Mises à jour
+
+Quand Claude améliore l'app, il remet les fichiers en ligne sur GitHub.
+Ton iPad reçoit la nouvelle version quand tu ouvres Marge avec internet. Il faut parfois fermer l'app puis la rouvrir.
+Tes notes ne bougent pas pendant une mise à jour.

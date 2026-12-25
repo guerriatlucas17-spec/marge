@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Marge</title>
+<meta name="description" content="Marge : carnets de notes manuscrites pour iPad et Apple Pencil. Annote tes PDF et tes images, hors ligne.">
+<meta name="theme-color" content="#2453e6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Marge">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ========== Bibliothèque ========== -->
+<section id="library" class="view">
+  <header class="libbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="3" width="22" height="26" rx="3" fill="#2453e6"/><path d="M11 3v26" stroke="#fff" stroke-width="2"/><path d="M15 12h8M15 17h8M15 22h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+      <h1>Marge</h1>
+    </div>
+    <div class="libactions">
+      <button id="btnNewNb" class="btn primary">Nouveau carnet</button>
+      <button id="btnImportNb" class="btn">Importer un PDF ou une image</button>
+      <button id="btnLibMore" class="icon" aria-label="Plus d'options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    </div>
+  </header>
+  <main id="nbGrid" class="grid"></main>
+  <p id="libEmpty" class="empty" hidden>Aucun carnet pour l'instant.<br>Crée un carnet, ou importe les slides d'un cours (PDF) pour les annoter.</p>
+</section>
+
+<!-- ========== Éditeur ========== -->
+<section id="editor" class="view" hidden>
+  <header id="toolbar">
+    <div class="tgroup">
+      <button id="btnBack" class="icon" aria-label="Retour aux carnets"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span id="nbTitle"></span>
+    </div>
+    <div class="tgroup" id="tools">
+      <button data-tool="pen" class="icon tool" aria-label="Stylo"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L15.8 4.8a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z" fill="none" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 6.6l3.4 3.4" fill="none" stroke-width="1.8"/></svg></button>
+      <button data-tool="hl" class="icon tool" aria-label="Surligneur"><svg viewBox="0 0 24 24"><path d="M9 14l6.5-9.5 4 2.8L13 16.8z" fill="none" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 14l-1.5 3.5L10 19l3-2.2" fill="none" stroke-width="1.8" stroke-linejoin="round"/><path d="M3 21h9" stroke-width="3" stroke-linecap="round" class="hlbar"/></svg></button>
+      <button data-tool="eraser" class="icon tool" aria-label="Gomme"><svg viewBox="0 0 24 24"><path d="M8.5 19.5L3.8 14.8a1.6 1.6 0 0 1 0-2.3l8.7-8.7a1.6 1.6 0 0 1 2.3 0l5.4 5.4a1.6 1.6 0 0 1 0 2.3l-8.3 8z" fill="none" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 9.5l6.5 6.5M8.5 19.5H20" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button data-tool="lasso" class="icon tool" aria-label="Lasso"><svg viewBox="0 0 24 24"><ellipse cx="12.5" cy="9.5" rx="8" ry="5.5" fill="none" stroke-width="1.8" stroke-dasharray="3 2.4"/><path d="M7 13.5c-1.5 1.5-1.5 4 .5 5s3-1 2-2.5" fill="none" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button data-tool="text" class="icon tool neat" aria-label="Écriture propre (activer ou désactiver)" title="Écriture propre"><svg viewBox="0 0 24 24"><text x="1.5" y="18" font-family="Caveat, cursive" font-size="19" font-weight="600" stroke="none">Aa</text><path d="M18.5 3.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z" stroke="none"/></svg></button>
+      <span class="sep"></span>
+      <div id="colors"></div>
+      <span class="sep"></span>
+      <div id="sizes"></div>
+    </div>
+    <div class="tgroup">
+      <button id="btnUndo" class="icon" aria-label="Annuler"><svg viewBox="0 0 24 24"><path d="M9 7L4.5 11.5 9 16" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 11.5h9a5.5 5.5 0 0 1 0 11h-2" fill="none" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button id="btnRedo" class="icon" aria-label="Rétablir"><svg viewBox="0 0 24 24"><path d="M15 7l4.5 4.5L15 16" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 11.5h-9a5.5 5.5 0 0 0 0 11h2" fill="none" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <span class="sep"></span>
+      <button id="btnAdd" class="icon" aria-label="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <button id="btnPages" class="icon" aria-label="Pages"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="7" height="8" rx="1.5" fill="none" stroke-width="1.8"/><rect x="13" y="3.5" width="7" height="8" rx="1.5" fill="none" stroke-width="1.8"/><rect x="4" y="13.5" width="7" height="8" rx="1.5" fill="none" stroke-width="1.8"/><rect x="13" y="13.5" width="7" height="8" rx="1.5" fill="none" stroke-width="1.8"/></svg></button>
+      <button id="btnExport" class="icon" aria-label="Exporter en PDF"><svg viewBox="0 0 24 24"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button id="btnEdMore" class="icon" aria-label="Plus d'options"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+    </div>
+  </header>
+  <div id="viewport">
+    <div id="world"></div>
+    <canvas id="live"></canvas>
+    <div id="selbar" hidden>
+      <button id="selDelete" class="btn small">Supprimer</button>
+      <button id="selDup" class="btn small">Dupliquer</button>
+    </div>
+    <div id="pageInd"></div>
+  </div>
+  <aside id="panel" hidden>
+    <div class="panelhead">
+      <strong>Pages</strong>
+      <button id="panelAdd" class="btn small primary">Ajouter une page</button>
+      <button id="panelClose" class="icon" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    </div>
+    <ol id="pageList"></ol>
+  </aside>
+</section>
+
+<!-- ========== Fenêtres ========== -->
+<div id="modal" hidden><div class="box" role="dialog" aria-modal="true"></div></div>
+<div id="menu" hidden></div>
+<div id="toast" hidden></div>
+<input type="file" id="fileIn" accept="application/pdf,image/*" hidden>
+<input type="file" id="backupIn" accept="application/json,.json" hidden>
+
+<script src="pdf.min.js"></script>
+<script src="pdf-lib.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
